@@ -7,11 +7,21 @@ import {
   deleteListing,
   incrementCounter,
   verifySeller,
-  COUNTER_COLUMNS,
   type ListingInput,
-  type CounterName
 } from './listingsRepo.ts';
-import { handleDbError as handleError, ID_PATTERN } from './db.ts';
+import { notifySavedSearchMatches } from './inboxRepo.ts';
+import { InvalidPhotoError, PHOTO_URL_PATTERN } from './photoStore.ts';
+
+/** Saved-search alerts for a listing that just went live (best effort, never fails the request). */
+function alertSavedSearches(listingId: string) {
+  notifySavedSearchMatches(listingId).catch(err => console.error('Saved-search alerts failed:', err.message));
+}
+import { handleDbError, ID_PATTERN } from './db.ts';
+
+function handleError(res: express.Response, err: unknown, action: string) {
+  if (err instanceof InvalidPhotoError) return res.status(400).json({ error: err.message });
+  return handleDbError(res, err, action);
+}
 import { requireAuth, requireRole, isAdmin } from './auth.ts';
 
 // Authorisation rules:
@@ -119,9 +129,9 @@ function validateListing(body: any, mode: 'create' | 'update'): { value: Listing
     const isPhoto = (p: unknown) =>
       typeof p === 'string' &&
       p.length <= MAX_PHOTO_CHARS &&
-      (/^https?:\/\//.test(p) || /^data:image\/(jpeg|png|webp|gif|heic|heif);base64,/.test(p));
+      (/^https:\/\//.test(p) || PHOTO_URL_PATTERN.test(p) || /^data:image\/(jpeg|png|webp|gif|heic|heif);base64,/.test(p));
     if (!Array.isArray(photos) || photos.length > MAX_PHOTOS || !photos.every(isPhoto)) {
-      errors.push(`photos must be an array of up to ${MAX_PHOTOS} image URLs or base64 image data URLs (max ~3 MB each).`);
+      errors.push(`photos must be an array of up to ${MAX_PHOTOS} https image URLs, uploaded photo URLs or base64 image data URLs (max ~3 MB each).`);
     } else {
       value.photos = photos;
     }
@@ -173,6 +183,7 @@ listingsRouter.post('/listings', requireRole('seller', 'admin'), async (req, res
     // The seller is always the signed-in user, whatever the body says.
     const created = await createListing({ ...value, sellerId: req.user!.id });
     res.status(201).json(created);
+    if (created.status === 'active') alertSavedSearches(created.id);
   } catch (err) {
     handleError(res, err, 'create listing');
   }
@@ -210,9 +221,13 @@ listingsRouter.patch('/listings/:id', requireAuth, async (req, res) => {
       }
     }
 
-    const updated = await updateListing(req.params.id, value);
+    const updated = await updateListing(req.params.id, value, req.user!.id);
     if (!updated) return res.status(404).json({ error: 'Listing not found.' });
     res.json(updated);
+    // First time live (e.g. approved by a moderator) — not when un-pausing.
+    if (updated.status === 'active' && !['active', 'paused', 'sold'].includes(listing.status)) {
+      alertSavedSearches(updated.id);
+    }
   } catch (err) {
     handleError(res, err, 'update listing');
   }
@@ -230,18 +245,16 @@ listingsRouter.delete('/listings/:id', requireAuth, async (req, res) => {
   }
 });
 
-// Engagement counters. Views are anonymous; favourites/inquiries need an account.
+// View counter (anonymous). Favourites and inquiries are counted by the server
+// when a favourite is saved or a conversation is started, so they can't be faked.
 listingsRouter.post('/listings/:id/counters', async (req, res) => {
   const counter = req.body?.counter;
   const delta = req.body?.delta ?? 1;
-  if (typeof counter !== 'string' || !Object.hasOwn(COUNTER_COLUMNS, counter) || (delta !== 1 && delta !== -1)) {
-    return res.status(400).json({ error: `counter must be one of ${Object.keys(COUNTER_COLUMNS).join(', ')}; delta must be 1 or -1.` });
-  }
-  if (counter !== 'views' && !req.user) {
-    return res.status(401).json({ error: 'Please sign in to continue.' });
+  if (counter !== 'views' || delta !== 1) {
+    return res.status(400).json({ error: 'Only { counter: "views", delta: 1 } is accepted.' });
   }
   try {
-    const ok = await incrementCounter(req.params.id, counter as CounterName, delta);
+    const ok = await incrementCounter(req.params.id, 'views', 1);
     if (!ok) return res.status(404).json({ error: 'Listing not found.' });
     res.status(204).end();
   } catch (err) {

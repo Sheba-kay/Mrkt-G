@@ -5,7 +5,7 @@
 
 export interface DbTableInfo {
   name: string;
-  category: 'Core Commerce' | 'Biometrics & AI' | 'Market Intelligence' | 'Trust & Compliance';
+  category: 'Core Commerce' | 'Biometrics & AI' | 'Market Intelligence' | 'Trust & Compliance' | 'Security & Access';
   description: string;
   columnsCount: number;
   primaryKey: string;
@@ -17,10 +17,10 @@ export const DB_TABLES_METADATA: DbTableInfo[] = [
   {
     name: 'users',
     category: 'Core Commerce',
-    description: 'Pastoralists, commercial ranchers, butcher traders, and admins with KYC verification and ratings',
-    columnsCount: 19,
+    description: 'Pastoralists, commercial ranchers, butcher traders, and admins. Sign in by emailed code; phone is a contact number',
+    columnsCount: 23,
     primaryKey: 'id (VARCHAR)',
-    indexesCount: 3,
+    indexesCount: 6,
     foreignKeys: []
   },
   {
@@ -166,6 +166,42 @@ export const DB_TABLES_METADATA: DbTableInfo[] = [
     primaryKey: 'id (VARCHAR)',
     indexesCount: 4,
     foreignKeys: ['cattle_listings.id (cattle_id)', 'users.id (buyer_id)', 'users.id (seller_id)', 'conversations.id (conversation_id)']
+  },
+  {
+    name: 'otp_codes',
+    category: 'Security & Access',
+    description: 'Hashed 6-digit sign-in codes sent by email, with expiry, attempt counter and resend throttling',
+    columnsCount: 8,
+    primaryKey: 'id (VARCHAR)',
+    indexesCount: 1,
+    foreignKeys: []
+  },
+  {
+    name: 'user_sessions',
+    category: 'Security & Access',
+    description: 'Signed-in browser sessions (hashed cookie tokens) with expiry and last-seen time',
+    columnsCount: 8,
+    primaryKey: 'id (VARCHAR)',
+    indexesCount: 3,
+    foreignKeys: ['users.id (user_id)']
+  },
+  {
+    name: 'photo_blobs',
+    category: 'Core Commerce',
+    description: 'Uploaded listing photos (type-checked JPEG/PNG/WebP/GIF/HEIC bytes) served at /api/photos/<id>',
+    columnsCount: 6,
+    primaryKey: 'id (VARCHAR)',
+    indexesCount: 1,
+    foreignKeys: ['users.id (uploaded_by)']
+  },
+  {
+    name: 'rate_limits',
+    category: 'Security & Access',
+    description: 'Shared fixed-window request counters so rate limits hold across every server instance',
+    columnsCount: 4,
+    primaryKey: 'key (VARCHAR)',
+    indexesCount: 1,
+    foreignKeys: []
   }
 ];
 

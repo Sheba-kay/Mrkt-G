@@ -48,8 +48,8 @@ function parseProfile(raw: any): { profile?: SignupProfile; errors: string[] } {
 export const authRouter = express.Router();
 
 // Per-IP limits on top of the per-email limits enforced in authRepo.
-const requestOtpLimiter = rateLimit({ windowMs: 15 * 60_000, max: 10, message: 'Too many code requests. Please try again later.' });
-const verifyOtpLimiter = rateLimit({ windowMs: 15 * 60_000, max: 30, message: 'Too many attempts. Please try again later.' });
+const requestOtpLimiter = rateLimit({ name: 'otp-request', windowMs: 15 * 60_000, max: 10, message: 'Too many code requests. Please try again later.' });
+const verifyOtpLimiter = rateLimit({ name: 'otp-verify', windowMs: 15 * 60_000, max: 30, message: 'Too many attempts. Please try again later.' });
 
 /** Step 1: email a one-time code. */
 authRouter.post('/auth/request-otp', requestOtpLimiter, async (req, res) => {

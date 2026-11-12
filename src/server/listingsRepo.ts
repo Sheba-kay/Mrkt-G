@@ -1,6 +1,7 @@
 import type pg from 'pg';
 import type { CattleListing, User } from '../types.ts';
 import { pool, toNum, toOptNum, toOptStr, toIso } from './db.ts';
+import { storeDataUrlPhotos } from './photoStore.ts';
 
 export { DbUnavailableError } from './db.ts';
 
@@ -137,7 +138,9 @@ export async function getListing(id: string, client: pg.Pool | pg.PoolClient = p
   return rows[0] ? mapListing(rows[0]) : null;
 }
 
-async function replacePhotos(client: pg.PoolClient, listingId: string, photos: string[]) {
+async function replacePhotos(client: pg.PoolClient, listingId: string, rawPhotos: string[], uploadedBy: string | null) {
+  // Uploaded images become /api/photos/<id> URLs; unused old ones are purged later.
+  const photos = await storeDataUrlPhotos(client, rawPhotos, uploadedBy);
   await client.query('DELETE FROM cattle_photos WHERE cattle_id = $1', [listingId]);
   for (let i = 0; i < photos.length; i++) {
     await client.query(
@@ -173,7 +176,7 @@ export async function createListing(input: ListingInput & { sellerId: string }):
     );
     const id: string = rows[0].id;
 
-    await replacePhotos(client, id, input.photos ?? []);
+    await replacePhotos(client, id, input.photos ?? [], input.sellerId);
     if ((input.status ?? 'active') === 'active') {
       await client.query(
         'UPDATE users SET active_listings_count = active_listings_count + 1 WHERE id = $1',
@@ -192,7 +195,7 @@ export async function createListing(input: ListingInput & { sellerId: string }):
   }
 }
 
-export async function updateListing(id: string, updates: ListingInput): Promise<CattleListing | null> {
+export async function updateListing(id: string, updates: ListingInput, actorId: string | null = null): Promise<CattleListing | null> {
   const client = await pool().connect();
   try {
     await client.query('BEGIN');
@@ -242,7 +245,7 @@ export async function updateListing(id: string, updates: ListingInput): Promise<
     }
 
     if (updates.photos) {
-      await replacePhotos(client, id, updates.photos);
+      await replacePhotos(client, id, updates.photos, actorId);
     }
 
     const updated = await getListing(id, client);

@@ -25,6 +25,13 @@ import {
   Sparkles
 } from 'lucide-react';
 import { DB_TABLES_METADATA, downloadSqlFile } from '../db/exportSql';
+// The real files, bundled as text, so this view can never drift from them.
+import SQL_DDL_CONTENT from '../db/schema.sql?raw';
+import SQL_SEED_CONTENT from '../db/seed.sql?raw';
+import DRIZZLE_TS_CONTENT from '../db/schema.ts?raw';
+
+const TABLE_COUNT = new Set([...SQL_DDL_CONTENT.matchAll(/CREATE TABLE IF NOT EXISTS (\w+)/g)].map(m => m[1])).size;
+const ENUM_COUNT = new Set([...SQL_DDL_CONTENT.matchAll(/CREATE TYPE (\w+)/g)].map(m => m[1])).size;
 
 interface DbSchemaModalProps {
   isOpen: boolean;
@@ -156,7 +163,7 @@ export const DbSchemaModal: React.FC<DbSchemaModalProps> = ({ isOpen, onClose })
       if (data.success) {
         setActionFeedback({
           type: 'success',
-          message: data.message || '17 PostgreSQL Tables and Schema Enums created successfully!'
+          message: data.message || `${TABLE_COUNT} PostgreSQL tables and enums created successfully!`
         });
         await fetchDbStatus();
       } else {
@@ -259,7 +266,7 @@ export const DbSchemaModal: React.FC<DbSchemaModalProps> = ({ isOpen, onClose })
                 )}
               </div>
               <p className="text-xs text-stone-400 font-light mt-0.5 line-clamp-1">
-                Connect your local PostgreSQL instance, run 1-click migrations, and manage 17 relational livestock tables.
+                Connect your local PostgreSQL instance, run 1-click migrations, and manage {TABLE_COUNT} relational livestock tables.
               </p>
             </div>
           </div>
@@ -542,11 +549,11 @@ export const DbSchemaModal: React.FC<DbSchemaModalProps> = ({ isOpen, onClose })
                     <div className="grid grid-cols-2 gap-2 text-xs text-stone-300">
                       <div className="flex items-center gap-2">
                         <CheckCircle2 className="w-4 h-4 text-emerald-400" />
-                        <span>17 Tables with UUID Primary Keys</span>
+                        <span>{TABLE_COUNT} Tables with UUID Primary Keys</span>
                       </div>
                       <div className="flex items-center gap-2">
                         <CheckCircle2 className="w-4 h-4 text-emerald-400" />
-                        <span>10 Custom PostgreSQL ENUM Types</span>
+                        <span>{ENUM_COUNT} Custom PostgreSQL ENUM Types</span>
                       </div>
                       <div className="flex items-center gap-2">
                         <CheckCircle2 className="w-4 h-4 text-emerald-400" />
@@ -577,7 +584,7 @@ export const DbSchemaModal: React.FC<DbSchemaModalProps> = ({ isOpen, onClose })
                         Database Table Status & Counts
                       </h4>
                       <span className="text-[10px] text-stone-500 font-mono">
-                        {dbStatus?.tablesCount ? `${dbStatus.tablesCount} / 17 Tables` : 'Not loaded'}
+                        {dbStatus?.tablesCount ? `${dbStatus.tablesCount} / ${TABLE_COUNT} Tables` : 'Not loaded'}
                       </span>
                     </div>
 
@@ -738,14 +745,14 @@ export const DbSchemaModal: React.FC<DbSchemaModalProps> = ({ isOpen, onClose })
                       3
                     </span>
                     <div>
-                      <h4 className="text-sm font-bold text-white">Apply Schema (17 Tables) & Seed Data</h4>
+                      <h4 className="text-sm font-bold text-white">Apply Schema ({TABLE_COUNT} Tables) & Seed Data</h4>
                       <p className="text-xs text-stone-400">Run the DDL schema and seed files using psql or the 1-Click buttons in Tab 1</p>
                     </div>
                   </div>
 
                   <div className="relative group">
                     <pre className="bg-stone-900 border border-stone-800 rounded-xl p-3.5 text-xs text-emerald-300 font-mono overflow-x-auto">
-                      {`# Apply 17 normalized livestock tables, triggers, and indices\npsql -U postgres -d cattle_marketplace -f src/db/schema.sql\n\n# Populate breeds, pastoralist accounts, and regional price indices\npsql -U postgres -d cattle_marketplace -f src/db/seed.sql`}
+                      {`# Apply ${TABLE_COUNT} normalized livestock tables, triggers, and indices\npsql -U postgres -d cattle_marketplace -f src/db/schema.sql\n\n# Populate breeds, pastoralist accounts, and regional price indices\npsql -U postgres -d cattle_marketplace -f src/db/seed.sql`}
                     </pre>
                     <button
                       onClick={() => handleCopyCodeSnippet('psql -U postgres -d cattle_marketplace -f src/db/schema.sql && psql -U postgres -d cattle_marketplace -f src/db/seed.sql', 'step3')}
@@ -918,7 +925,7 @@ export const DbSchemaModal: React.FC<DbSchemaModalProps> = ({ isOpen, onClose })
               <div className="flex items-center justify-between bg-stone-950 p-3.5 rounded-2xl border border-stone-800 text-xs">
                 <div className="flex items-center gap-2 text-stone-300">
                   <FileCode className="w-4 h-4 text-amber-400" />
-                  <span className="font-mono">schema.sql • 17 Tables • 10 Enums • Indexes & Triggers</span>
+                  <span className="font-mono">schema.sql • {TABLE_COUNT} Tables • {ENUM_COUNT} Enums • Indexes & Triggers</span>
                 </div>
                 <div className="flex items-center gap-2">
                   <button
@@ -1008,11 +1015,11 @@ export const DbSchemaModal: React.FC<DbSchemaModalProps> = ({ isOpen, onClose })
                   <p className="text-xs text-stone-400 mt-0.5">High-cohesion relational schema mapped across 4 core operational modules</p>
                 </div>
                 <span className="text-xs bg-purple-950 text-purple-300 font-bold px-3 py-1 rounded-full border border-purple-800">
-                  4 Domains • 17 Entities
+                  5 Domains • {TABLE_COUNT} Entities
                 </span>
               </div>
 
-              <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-4 gap-4 text-xs">
+              <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-5 gap-4 text-xs">
                 {/* Module 1 */}
                 <div className="bg-stone-900/80 border border-stone-800 rounded-2xl p-4 space-y-3">
                   <div className="flex items-center gap-2 text-emerald-400 font-bold">
@@ -1071,6 +1078,19 @@ export const DbSchemaModal: React.FC<DbSchemaModalProps> = ({ isOpen, onClose })
                     <li className="p-1.5 bg-stone-950 rounded border border-stone-800">reports (Dispute tickets)</li>
                   </ul>
                 </div>
+
+                {/* Module 5 */}
+                <div className="bg-stone-900/80 border border-stone-800 rounded-2xl p-4 space-y-3">
+                  <div className="flex items-center gap-2 text-rose-400 font-bold">
+                    <span className="w-2.5 h-2.5 rounded-full bg-rose-400" />
+                    <span>5. Security & Access</span>
+                  </div>
+                  <ul className="space-y-1.5 text-stone-300 font-mono text-[11px]">
+                    <li className="p-1.5 bg-stone-950 rounded border border-stone-800">otp_codes (Email sign-in codes)</li>
+                    <li className="p-1.5 bg-stone-950 rounded border border-stone-800">user_sessions (Signed-in devices)</li>
+                    <li className="p-1.5 bg-stone-950 rounded border border-stone-800">rate_limits (Abuse protection)</li>
+                  </ul>
+                </div>
               </div>
             </div>
           )}
@@ -1104,259 +1124,3 @@ export const DbSchemaModal: React.FC<DbSchemaModalProps> = ({ isOpen, onClose })
     </div>
   );
 };
-
-// Complete SQL DDL string
-const SQL_DDL_CONTENT = `-- ==============================================================================
--- EAST AFRICAN CATTLE MARKETPLACE (LIVESTOCK HUB)
--- PRODUCTION POSTGRESQL DATABASE SCHEMA (DDL)
--- Ready for export / deployment to PostgreSQL 14+, Cloud SQL, Supabase, Neon, RDS
--- ==============================================================================
-
-CREATE EXTENSION IF NOT EXISTS "uuid-ossp";
-CREATE EXTENSION IF NOT EXISTS "pgcrypto";
-
--- ENUM TYPES
-DO $$ BEGIN
-  CREATE TYPE user_role AS ENUM ('buyer', 'seller', 'admin');
-EXCEPTION WHEN duplicate_object THEN null; END $$;
-
-DO $$ BEGIN
-  CREATE TYPE verification_status AS ENUM ('verified', 'pending', 'unverified');
-EXCEPTION WHEN duplicate_object THEN null; END $$;
-
-DO $$ BEGIN
-  CREATE TYPE cattle_type AS ENUM ('Bull', 'Cow', 'Heifer', 'Calf', 'Steer', 'Breeding Stock');
-EXCEPTION WHEN duplicate_object THEN null; END $$;
-
-DO $$ BEGIN
-  CREATE TYPE cattle_sex AS ENUM ('Male', 'Female');
-EXCEPTION WHEN duplicate_object THEN null; END $$;
-
-DO $$ BEGIN
-  CREATE TYPE listing_status AS ENUM ('active', 'pending', 'sold', 'paused', 'rejected', 'reported');
-EXCEPTION WHEN duplicate_object THEN null; END $$;
-
-DO $$ BEGIN
-  CREATE TYPE horns_type AS ENUM ('Long Horned', 'Polled (Hornless)', 'Standard Horns', 'Dehorned');
-EXCEPTION WHEN duplicate_object THEN null; END $$;
-
-DO $$ BEGIN
-  CREATE TYPE cattle_purpose AS ENUM ('Dairy', 'Beef', 'Breeding', 'Dual Purpose');
-EXCEPTION WHEN duplicate_object THEN null; END $$;
-
-DO $$ BEGIN
-  CREATE TYPE breed_primary_use AS ENUM ('Beef', 'Dairy', 'Dual Purpose', 'Cultural & Beef');
-EXCEPTION WHEN duplicate_object THEN null; END $$;
-
-DO $$ BEGIN
-  CREATE TYPE deal_status AS ENUM ('inquiring', 'negotiating', 'agreed', 'inspection_pending', 'escrow_funded', 'completed', 'cancelled');
-EXCEPTION WHEN duplicate_object THEN null; END $$;
-
-DO $$ BEGIN
-  CREATE TYPE district_region AS ENUM ('South Western', 'Central / Cattle Corridor', 'Eastern', 'Northern / Karamoja', 'West Nile');
-EXCEPTION WHEN duplicate_object THEN null; END $$;
-
--- 1. USERS TABLE
-CREATE TABLE IF NOT EXISTS users (
-  id VARCHAR(64) PRIMARY KEY DEFAULT gen_random_uuid()::text,
-  name VARCHAR(255) NOT NULL,
-  phone VARCHAR(50) NOT NULL UNIQUE,
-  email VARCHAR(255) NOT NULL UNIQUE,
-  password_hash TEXT,
-  role user_role NOT NULL DEFAULT 'seller',
-  verification_status verification_status NOT NULL DEFAULT 'unverified',
-  verified_phone BOOLEAN NOT NULL DEFAULT FALSE,
-  verified_id BOOLEAN NOT NULL DEFAULT FALSE,
-  avatar_url TEXT,
-  location VARCHAR(255) NOT NULL,
-  district VARCHAR(100) NOT NULL,
-  subcounty VARCHAR(100),
-  farm_name VARCHAR(255),
-  bio TEXT,
-  rating NUMERIC(3, 2) NOT NULL DEFAULT 5.00 CHECK (rating >= 0 AND rating <= 5.00),
-  review_count INTEGER NOT NULL DEFAULT 0 CHECK (review_count >= 0),
-  active_listings_count INTEGER NOT NULL DEFAULT 0 CHECK (active_listings_count >= 0),
-  sold_listings_count INTEGER NOT NULL DEFAULT 0 CHECK (sold_listings_count >= 0),
-  member_since TIMESTAMPTZ NOT NULL DEFAULT CURRENT_TIMESTAMP,
-  created_at TIMESTAMPTZ NOT NULL DEFAULT CURRENT_TIMESTAMP,
-  updated_at TIMESTAMPTZ NOT NULL DEFAULT CURRENT_TIMESTAMP
-);
-
-CREATE INDEX IF NOT EXISTS idx_users_district ON users(district);
-CREATE INDEX IF NOT EXISTS idx_users_role ON users(role);
-
--- 2. BREEDS TABLE
-CREATE TABLE IF NOT EXISTS breeds (
-  id VARCHAR(64) PRIMARY KEY,
-  name VARCHAR(150) NOT NULL UNIQUE,
-  origin VARCHAR(150) NOT NULL,
-  primary_use breed_primary_use NOT NULL,
-  horns_characteristic VARCHAR(100) NOT NULL,
-  climate_tolerance VARCHAR(255) NOT NULL,
-  typical_weight_range VARCHAR(100) NOT NULL,
-  description TEXT NOT NULL,
-  image_url TEXT,
-  created_at TIMESTAMPTZ NOT NULL DEFAULT CURRENT_TIMESTAMP
-);
-
--- 3. CATTLE LISTINGS TABLE
-CREATE TABLE IF NOT EXISTS cattle_listings (
-  id VARCHAR(64) PRIMARY KEY DEFAULT gen_random_uuid()::text,
-  seller_id VARCHAR(64) NOT NULL REFERENCES users(id) ON DELETE CASCADE,
-  title VARCHAR(255) NOT NULL,
-  cattle_type cattle_type NOT NULL,
-  breed VARCHAR(100) NOT NULL,
-  breed_id VARCHAR(64) REFERENCES breeds(id) ON DELETE SET NULL,
-  sex cattle_sex NOT NULL,
-  age_years INTEGER NOT NULL CHECK (age_years >= 0),
-  age_months INTEGER DEFAULT 0 CHECK (age_months >= 0 AND age_months <= 12),
-  weight_kg NUMERIC(7, 2) NOT NULL CHECK (weight_kg > 0),
-  price_ugx BIGINT NOT NULL CHECK (price_ugx >= 0),
-  negotiable BOOLEAN NOT NULL DEFAULT TRUE,
-  district VARCHAR(100) NOT NULL,
-  subcounty VARCHAR(100) NOT NULL,
-  distance_km NUMERIC(6, 2),
-  video_url TEXT,
-  description TEXT NOT NULL,
-  health_status VARCHAR(255) NOT NULL DEFAULT 'Dewormed & Tick Spray Routine Active',
-  vaccination_status VARCHAR(255) NOT NULL DEFAULT 'FMD & CBPP Up to Date',
-  horns horns_type NOT NULL DEFAULT 'Long Horned',
-  purpose cattle_purpose NOT NULL DEFAULT 'Beef',
-  pregnancy_status VARCHAR(100),
-  calving_history VARCHAR(150),
-  breeding_status VARCHAR(150),
-  daily_milk_yield_liters NUMERIC(5, 2),
-  status listing_status NOT NULL DEFAULT 'active',
-  views_count INTEGER NOT NULL DEFAULT 0 CHECK (views_count >= 0),
-  favorites_count INTEGER NOT NULL DEFAULT 0 CHECK (favorites_count >= 0),
-  inquiries_count INTEGER NOT NULL DEFAULT 0 CHECK (inquiries_count >= 0),
-  featured BOOLEAN NOT NULL DEFAULT FALSE,
-  created_at TIMESTAMPTZ NOT NULL DEFAULT CURRENT_TIMESTAMP,
-  updated_at TIMESTAMPTZ NOT NULL DEFAULT CURRENT_TIMESTAMP
-);
-
-CREATE INDEX IF NOT EXISTS idx_cattle_seller ON cattle_listings(seller_id);
-CREATE INDEX IF NOT EXISTS idx_cattle_district ON cattle_listings(district);
-CREATE INDEX IF NOT EXISTS idx_cattle_breed ON cattle_listings(breed);
-CREATE INDEX IF NOT EXISTS idx_cattle_status ON cattle_listings(status);
-CREATE INDEX IF NOT EXISTS idx_cattle_price ON cattle_listings(price_ugx);
-
--- 4. CONVERSATIONS
-CREATE TABLE IF NOT EXISTS conversations (
-  id VARCHAR(64) PRIMARY KEY DEFAULT gen_random_uuid()::text,
-  cattle_id VARCHAR(64) NOT NULL REFERENCES cattle_listings(id) ON DELETE CASCADE,
-  buyer_id VARCHAR(64) NOT NULL REFERENCES users(id) ON DELETE CASCADE,
-  seller_id VARCHAR(64) NOT NULL REFERENCES users(id) ON DELETE CASCADE,
-  deal_status deal_status NOT NULL DEFAULT 'inquiring',
-  current_offer_ugx BIGINT,
-  last_message_text TEXT,
-  last_message_at TIMESTAMPTZ NOT NULL DEFAULT CURRENT_TIMESTAMP,
-  unread_count_buyer INTEGER NOT NULL DEFAULT 0,
-  unread_count_seller INTEGER NOT NULL DEFAULT 0,
-  created_at TIMESTAMPTZ NOT NULL DEFAULT CURRENT_TIMESTAMP,
-  updated_at TIMESTAMPTZ NOT NULL DEFAULT CURRENT_TIMESTAMP
-);
-
--- 5. MESSAGES
-CREATE TABLE IF NOT EXISTS messages (
-  id VARCHAR(64) PRIMARY KEY DEFAULT gen_random_uuid()::text,
-  conversation_id VARCHAR(64) NOT NULL REFERENCES conversations(id) ON DELETE CASCADE,
-  sender_id VARCHAR(64) NOT NULL REFERENCES users(id) ON DELETE CASCADE,
-  sender_role user_role NOT NULL,
-  message_text TEXT NOT NULL,
-  is_offer BOOLEAN NOT NULL DEFAULT FALSE,
-  offer_amount_ugx BIGINT,
-  offer_status VARCHAR(50),
-  created_at TIMESTAMPTZ NOT NULL DEFAULT CURRENT_TIMESTAMP
-);
-
--- 6. DISTRICT PRICE INDICES
-CREATE TABLE IF NOT EXISTS district_price_indices (
-  id VARCHAR(64) PRIMARY KEY DEFAULT gen_random_uuid()::text,
-  district VARCHAR(100) NOT NULL UNIQUE,
-  region district_region NOT NULL,
-  market_name VARCHAR(255) NOT NULL,
-  market_days JSONB NOT NULL DEFAULT '[]'::jsonb,
-  average_price_per_kg_live INTEGER NOT NULL,
-  change_percent_week NUMERIC(4, 2) NOT NULL DEFAULT 0.00,
-  volume_traded_weekly INTEGER NOT NULL DEFAULT 0,
-  ankole_price_per_kg INTEGER NOT NULL,
-  boran_price_per_kg INTEGER NOT NULL,
-  friesian_cross_price_per_kg INTEGER NOT NULL,
-  zebu_price_per_kg INTEGER NOT NULL,
-  slaughter_steer_price_per_kg INTEGER NOT NULL,
-  breeding_heifer_avg_price BIGINT NOT NULL,
-  dairy_cow_avg_price BIGINT NOT NULL,
-  stud_bull_avg_price BIGINT NOT NULL,
-  key_notes TEXT,
-  updated_at TIMESTAMPTZ NOT NULL DEFAULT CURRENT_TIMESTAMP
-);
-
--- 7. CATTLE MARKET DAYS
-CREATE TABLE IF NOT EXISTS cattle_market_days (
-  id VARCHAR(64) PRIMARY KEY DEFAULT gen_random_uuid()::text,
-  name VARCHAR(255) NOT NULL,
-  district VARCHAR(100) NOT NULL,
-  location VARCHAR(255) NOT NULL,
-  days_schedule VARCHAR(255) NOT NULL,
-  estimated_heads_per_day INTEGER NOT NULL DEFAULT 0,
-  primary_breeds JSONB NOT NULL DEFAULT '[]'::jsonb,
-  facilities JSONB NOT NULL DEFAULT '[]'::jsonb,
-  veterinary_presence BOOLEAN NOT NULL DEFAULT TRUE,
-  loading_ramps BOOLEAN NOT NULL DEFAULT TRUE,
-  weighbridge_available BOOLEAN NOT NULL DEFAULT FALSE,
-  created_at TIMESTAMPTZ NOT NULL DEFAULT CURRENT_TIMESTAMP
-);`;
-
-const SQL_SEED_CONTENT = `-- ==============================================================================
--- EAST AFRICAN CATTLE MARKETPLACE SEED SCRIPT
--- ==============================================================================
-
-INSERT INTO breeds (id, name, origin, primary_use, horns_characteristic, climate_tolerance, typical_weight_range, description, image_url)
-VALUES
-('ankole', 'Ankole Longhorn', 'Uganda (Western Kraals)', 'Cultural & Beef', 'Magnificent crescent white horns up to 2.4m', 'Exceptional heat and tick resistance', '400 - 680 kg', 'Ancient Sanga breed famous for immense horns and disease resistance.', 'https://images.unsplash.com/photo-1570042225831-d98fa7577f1e?auto=format&fit=crop&w=1200&q=80'),
-('boran', 'Boran Beef', 'Boran Plateau', 'Beef', 'Short erect horns with hump', 'High drought tolerance', '450 - 750 kg', 'Premier beef breed with high carcass yield.', 'https://images.unsplash.com/photo-1546445317-29f4545e9d53?auto=format&fit=crop&w=1200&q=80'),
-('friesian', 'Holstein Friesian Cross', 'European x Local Cross', 'Dairy', 'Polled or short dehorned', 'Moderate heat tolerance', '450 - 650 kg', 'High-volume commercial dairy breed adapted for zero-grazing.', 'https://images.unsplash.com/photo-1527153857715-3908f2ae5e81?auto=format&fit=crop&w=1200&q=80'),
-('zebu', 'Small East African Zebu', 'Indigenous East Africa', 'Dual Purpose', 'Short curved horns, thoracic hump', 'Extreme drought and tick resilience', '250 - 420 kg', 'Hardy indigenous pastoral workhorse.', 'https://images.unsplash.com/photo-1500595046743-cd271d694d30?auto=format&fit=crop&w=1200&q=80')
-ON CONFLICT (id) DO NOTHING;
-
-INSERT INTO users (id, name, phone, email, role, verification_status, location, district)
-VALUES
-('usr-1', 'Mzee Mugisha Emmanuel', '+256 772 123456', 'mugisha@gmail.com', 'seller', 'verified', 'Rwemikoma, Kiruhura', 'Kiruhura'),
-('usr-2', 'Grace Atim Chemutai', '+256 701 987654', 'grace@sorotiranch.ug', 'seller', 'verified', 'Arapai Plains, Soroti', 'Soroti')
-ON CONFLICT (id) DO NOTHING;
-
-INSERT INTO district_price_indices (id, district, region, market_name, average_price_per_kg_live, ankole_price_per_kg, boran_price_per_kg, friesian_cross_price_per_kg, zebu_price_per_kg, slaughter_steer_price_per_kg, breeding_heifer_avg_price, dairy_cow_avg_price, stud_bull_avg_price)
-VALUES
-('dist-1', 'Mbarara', 'South Western', 'Rwentobo & Biharwe Hub', 8600, 8800, 9200, 7900, 7500, 8900, 2800000, 4200000, 5500000),
-('dist-2', 'Kiruhura', 'South Western', 'Sanga & Nyakashashara Kraal', 8900, 9400, 9500, 8300, 7800, 9100, 3200000, 4500000, 6800000),
-('dist-3', 'Nakasongola', 'Central / Cattle Corridor', 'Nabiswera & Kakooge Mart', 8200, 8100, 8700, 7600, 7400, 8400, 2400000, 3600000, 4800000),
-('dist-4', 'Mukono / Kyetume', 'Central / Cattle Corridor', 'Kyetume Livestock Terminal', 9600, 9500, 9900, 8900, 8400, 9800, 2900000, 4100000, 5800000)
-ON CONFLICT (district) DO NOTHING;`;
-
-const DRIZZLE_TS_CONTENT = `import { pgTable, text, varchar, integer, numeric, bigint, boolean, timestamp, pgEnum, jsonb, index } from 'drizzle-orm/pg-core';
-
-export const userRoleEnum = pgEnum('user_role', ['buyer', 'seller', 'admin']);
-export const cattleTypeEnum = pgEnum('cattle_type', ['Bull', 'Cow', 'Heifer', 'Calf', 'Steer', 'Breeding Stock']);
-
-export const users = pgTable('users', {
-  id: text('id').primaryKey(),
-  name: varchar('name', { length: 255 }).notNull(),
-  phone: varchar('phone', { length: 50 }).notNull().unique(),
-  email: varchar('email', { length: 255 }).notNull().unique(),
-  role: userRoleEnum('role').default('seller').notNull(),
-  rating: numeric('rating', { precision: 3, scale: 2 }).default('5.00').notNull(),
-  createdAt: timestamp('created_at', { withTimezone: true }).defaultNow().notNull()
-});
-
-export const cattleListings = pgTable('cattle_listings', {
-  id: text('id').primaryKey(),
-  sellerId: text('seller_id').notNull().references(() => users.id, { onDelete: 'cascade' }),
-  title: varchar('title', { length: 255 }).notNull(),
-  cattleType: cattleTypeEnum('cattle_type').notNull(),
-  breed: varchar('breed', { length: 100 }).notNull(),
-  weightKg: numeric('weight_kg', { precision: 7, scale: 2 }).notNull(),
-  priceUgx: bigint('price_ugx', { mode: 'number' }).notNull(),
-  district: varchar('district', { length: 100 }).notNull(),
-  createdAt: timestamp('created_at', { withTimezone: true }).defaultNow().notNull()
-});`;

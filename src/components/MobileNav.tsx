@@ -1,12 +1,12 @@
 import React from 'react';
 import { Search, PlusCircle, Heart, MessageSquare, LayoutDashboard, ShieldAlert } from 'lucide-react';
-import { useMarketplace } from '../context/MarketplaceContext';
+import { useMarketplace, unreadFor } from '../context/MarketplaceContext';
 
 export const MobileNav: React.FC = () => {
-  const { activeTab, setActiveTab, currentRole, setRole, favorites, conversations } = useMarketplace();
+  const { activeTab, setActiveTab, currentRole, setRole, favorites, conversations, currentUser } = useMarketplace();
 
   const unreadMessagesCount = conversations.reduce(
-    (acc, conv) => acc + (currentRole === 'buyer' ? (conv.unreadCountBuyer || 0) : (conv.unreadCountSeller || 0)),
+    (acc, conv) => acc + unreadFor(conv, currentUser.id),
     0
   );
 

@@ -16,12 +16,48 @@ import { reportsRouter } from './src/server/reportsRoutes.ts';
 import { authRouter } from './src/server/authRoutes.ts';
 import { loadSession, checkOrigin } from './src/server/auth.ts';
 import { purgeExpiredAuthRows } from './src/server/authRepo.ts';
-import { rateLimit } from './src/server/rateLimit.ts';
+import { rateLimit, purgeExpiredRateLimits } from './src/server/rateLimit.ts';
+import { inboxRouter } from './src/server/inboxRoutes.ts';
+import { photosRouter, purgeOrphanedPhotos } from './src/server/photoStore.ts';
 
 
 const app = express();
 const PORT = Number(process.env.PORT) || 3000;
 const IS_PRODUCTION = process.env.NODE_ENV === 'production';
+
+app.disable('x-powered-by');
+
+// Security headers. The CSP is only applied in production (Vite's dev server
+// injects inline scripts for hot reload).
+const CONTENT_SECURITY_POLICY = [
+  "default-src 'self'",
+  "script-src 'self'",
+  "style-src 'self' 'unsafe-inline' https://fonts.googleapis.com",
+  "font-src 'self' https://fonts.gstatic.com data:",
+  "img-src 'self' data: blob: https:",
+  "media-src 'self' https:",
+  "connect-src 'self'",
+  "object-src 'none'",
+  "base-uri 'self'",
+  "form-action 'self'",
+  "frame-ancestors 'none'"
+].join('; ');
+
+app.use((req, res, next) => {
+  res.setHeader('X-Content-Type-Options', 'nosniff');
+  res.setHeader('X-Frame-Options', 'DENY');
+  res.setHeader('Referrer-Policy', 'strict-origin-when-cross-origin');
+  res.setHeader('Permissions-Policy', 'geolocation=(), microphone=(), payment=()');
+  res.setHeader('Cross-Origin-Opener-Policy', 'same-origin');
+  if (IS_PRODUCTION) {
+    res.setHeader('Content-Security-Policy', CONTENT_SECURITY_POLICY);
+    res.setHeader('Strict-Transport-Security', 'max-age=31536000; includeSubDomains');
+  }
+  if (req.path.startsWith('/api/') && !req.path.startsWith('/api/photos/')) {
+    res.setHeader('Cache-Control', 'no-store');
+  }
+  next();
+});
 
 // Behind a reverse proxy / load balancer (Cloud Run, nginx), set TRUST_PROXY
 // (e.g. "1") so req.ip — used for rate limiting — is the real client address.
@@ -75,7 +111,17 @@ const requireDbAdmin: express.RequestHandler = (req, res, next) => {
 
 app.use('/api', checkOrigin, loadSession);
 app.use('/api/db', requireDbAdmin);
-app.use('/api/ai', rateLimit({ windowMs: 60_000, max: Number(process.env.AI_RATE_LIMIT_PER_MIN) || 10 }));
+
+// In production the database is configured through DATABASE_URL only, and the
+// demo seed (sample users and listings) must never be re-applied to live data.
+const PRODUCTION_BLOCKED_DB_ROUTES = new Set(['/test-connection', '/set-connection', '/apply-seed']);
+app.use('/api/db', (req, res, next) => {
+  if (IS_PRODUCTION && PRODUCTION_BLOCKED_DB_ROUTES.has(req.path) && process.env.ALLOW_DEMO_SEED !== 'true') {
+    return res.status(403).json({ error: 'This database action is disabled in production.' });
+  }
+  next();
+});
+app.use('/api/ai', rateLimit({ name: 'ai', windowMs: 60_000, max: Number(process.env.AI_RATE_LIMIT_PER_MIN) || 10 }));
 
 // Lazy initialize Gemini client
 function getGeminiClient(): GoogleGenAI | null {
@@ -170,6 +216,8 @@ app.post('/api/db/apply-seed', async (req, res) => {
 app.use('/api', authRouter);
 app.use('/api', listingsRouter);
 app.use('/api', reportsRouter);
+app.use('/api', inboxRouter);
+app.use('/api', photosRouter);
 
 // API 1: AI Cattle Weight, Conformation & Biometric Estimation
 app.post('/api/ai/estimate-weight', async (req, res) => {
@@ -360,6 +408,25 @@ Provide a comprehensive livestock biometric and market analysis with:
   }
 });
 
+// Unknown API routes are JSON 404s (never the web app's index.html).
+app.use('/api', (req, res) => {
+  res.status(404).json({ error: 'Not found.' });
+});
+
+// API errors (malformed JSON, oversized bodies, unexpected exceptions) as JSON.
+const apiErrorHandler: express.ErrorRequestHandler = (err, req, res, next) => {
+  if (res.headersSent) return next(err);
+  const status = Number(err?.status || err?.statusCode) || 500;
+  if (status >= 500) console.error(`Unhandled error on ${req.method} ${req.path}:`, err);
+  const message =
+    err?.type === 'entity.too.large' ? 'Request is too large.'
+    : err?.type === 'entity.parse.failed' ? 'Request body is not valid JSON.'
+    : status < 500 ? err?.message || 'Bad request.'
+    : 'Something went wrong. Please try again.';
+  res.status(status).json({ error: message });
+};
+app.use('/api', apiErrorHandler);
+
 // Vite / static file serving
 async function startServer() {
   if (process.env.NODE_ENV !== 'production') {
@@ -370,15 +437,21 @@ async function startServer() {
     app.use(vite.middlewares);
   } else {
     const distPath = path.join(process.cwd(), 'dist');
-    app.use(express.static(distPath));
+    // Hashed build assets never change; index.html must always be revalidated.
+    app.use('/assets', express.static(path.join(distPath, 'assets'), { immutable: true, maxAge: '1y' }));
+    app.use(express.static(distPath, { index: false, maxAge: '1h' }));
     app.get('*', (req, res) => {
+      res.setHeader('Cache-Control', 'no-cache');
       res.sendFile(path.join(distPath, 'index.html'));
     });
   }
 
-  // Hourly cleanup of expired sessions and old one-time codes.
+  // Hourly cleanup of expired sessions, old one-time codes, rate-limit windows
+  // and photos no listing uses any more.
   setInterval(() => {
     purgeExpiredAuthRows().catch(() => {});
+    purgeExpiredRateLimits().catch(() => {});
+    purgeOrphanedPhotos().catch(() => {});
   }, 60 * 60_000).unref();
 
   app.listen(PORT, '0.0.0.0', () => {

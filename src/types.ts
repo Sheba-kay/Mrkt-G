@@ -136,6 +136,10 @@ export interface Conversation {
   unreadCountSeller: number;
   dealStatus: 'inquiring' | 'offer_made' | 'deal_accepted' | 'deal_declined' | 'deal_completed';
   currentOffer?: number;
+  /** User who made the current offer (only the other party may accept/decline). */
+  currentOfferBy?: string;
+  /** The buyer has reviewed this (completed) deal. */
+  reviewed?: boolean;
   messages: Message[];
 }
 

@@ -164,6 +164,7 @@ CREATE TABLE IF NOT EXISTS users (
 );
 
 CREATE INDEX IF NOT EXISTS idx_users_district ON users(district);
+CREATE INDEX IF NOT EXISTS idx_users_phone ON users(phone);
 CREATE INDEX IF NOT EXISTS idx_users_role ON users(role);
 CREATE INDEX IF NOT EXISTS idx_users_verification ON users(verification_status);
 
@@ -584,3 +585,44 @@ CREATE TABLE IF NOT EXISTS user_sessions (
 
 CREATE INDEX IF NOT EXISTS idx_user_sessions_user ON user_sessions(user_id);
 CREATE INDEX IF NOT EXISTS idx_user_sessions_expires ON user_sessions(expires_at);
+
+-- ==============================================================================
+-- RATE LIMITING & INBOX INDEXES — mirrors migrations/003_rate_limits.sql
+-- ==============================================================================
+
+-- Shared fixed-window counters so limits hold across all server instances.
+CREATE TABLE IF NOT EXISTS rate_limits (
+  key VARCHAR(200) PRIMARY KEY,
+  window_start TIMESTAMPTZ NOT NULL,
+  expires_at TIMESTAMPTZ NOT NULL,
+  hits INTEGER NOT NULL DEFAULT 0
+);
+
+CREATE INDEX IF NOT EXISTS idx_rate_limits_expires ON rate_limits(expires_at);
+
+CREATE UNIQUE INDEX IF NOT EXISTS uq_conversations_buyer_cattle ON conversations(buyer_id, cattle_id);
+CREATE INDEX IF NOT EXISTS idx_notifications_user_created ON notifications(user_id, created_at DESC);
+CREATE INDEX IF NOT EXISTS idx_messages_conversation_created ON messages(conversation_id, created_at);
+
+-- ==============================================================================
+-- REVIEWS PER DEAL, ALERT INDEX & UPLOADED PHOTOS — mirrors migrations/004 and 005
+-- ==============================================================================
+
+ALTER TABLE reviews ADD COLUMN IF NOT EXISTS conversation_id VARCHAR(64)
+  REFERENCES conversations(id) ON DELETE SET NULL;
+CREATE UNIQUE INDEX IF NOT EXISTS uq_reviews_conversation ON reviews(conversation_id);
+CREATE INDEX IF NOT EXISTS idx_reviews_created ON reviews(created_at DESC);
+CREATE INDEX IF NOT EXISTS idx_saved_searches_alerts ON saved_searches(notifications_enabled) WHERE notifications_enabled;
+
+-- Uploaded listing photos, served at /api/photos/<id>.
+CREATE TABLE IF NOT EXISTS photo_blobs (
+  id VARCHAR(64) PRIMARY KEY DEFAULT gen_random_uuid()::text,
+  content_type VARCHAR(50) NOT NULL,
+  data BYTEA NOT NULL,
+  size_bytes INTEGER NOT NULL,
+  uploaded_by VARCHAR(64) REFERENCES users(id) ON DELETE SET NULL,
+  created_at TIMESTAMPTZ NOT NULL DEFAULT CURRENT_TIMESTAMP
+);
+
+CREATE INDEX IF NOT EXISTS idx_photo_blobs_created ON photo_blobs(created_at);
+CREATE INDEX IF NOT EXISTS idx_cattle_photos_url ON cattle_photos(photo_url);

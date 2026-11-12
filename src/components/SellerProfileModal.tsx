@@ -89,7 +89,7 @@ export const SellerProfileModal: React.FC = () => {
                   </span>
                   <span className="flex items-center gap-1 text-amber-400 font-bold">
                     <Star className="w-3.5 h-3.5 text-amber-400" />
-                    {seller.rating} ({sellerReviews.length + seller.reviewCount} Reviews)
+                    {seller.reviewCount > 0 || sellerReviews.length > 0 ? Number(seller.rating).toFixed(1) : 'New'} ({Math.max(sellerReviews.length, seller.reviewCount)} Reviews)
                   </span>
                 </div>
               </div>

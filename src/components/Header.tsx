@@ -20,7 +20,7 @@ import {
   ExternalLink,
   Database
 } from 'lucide-react';
-import { useMarketplace } from '../context/MarketplaceContext';
+import { useMarketplace, unreadFor } from '../context/MarketplaceContext';
 import { formatRelativeTime } from '../utils/formatters';
 
 export const Header: React.FC = () => {
@@ -62,7 +62,7 @@ export const Header: React.FC = () => {
 
   const unreadNotifs = (notifications || []).filter(n => !n.read);
   const unreadMessagesCount = (conversations || []).reduce(
-    (acc, conv) => acc + (currentRole === 'buyer' ? (conv.unreadCountBuyer || 0) : (conv.unreadCountSeller || 0)),
+    (acc, conv) => acc + unreadFor(conv, currentUser.id),
     0
   );
 

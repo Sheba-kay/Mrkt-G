@@ -1,12 +1,11 @@
-import React, { useState } from 'react';
-import { MarketplaceProvider, useMarketplace } from './context/MarketplaceContext';
+import React, { useState, lazy, Suspense } from 'react';
+import { MarketplaceProvider, useMarketplace, unreadFor } from './context/MarketplaceContext';
 import { Header } from './components/Header';
 import { MobileNav } from './components/MobileNav';
 import { FilterSidebar } from './components/FilterSidebar';
 import { CattleCard } from './components/CattleCard';
 import { ComparisonBar } from './components/ComparisonBar';
 import { ComparisonModal } from './components/ComparisonModal';
-import { SellCattleWizard } from './components/SellCattleWizard';
 import { CattleDetailModal } from './components/CattleDetailModal';
 import { ChatModal } from './components/ChatModal';
 import { ReviewModal } from './components/ReviewModal';
@@ -15,13 +14,23 @@ import { SellerProfileModal } from './components/SellerProfileModal';
 import { SavedSearchesModal } from './components/SavedSearchesModal';
 import { BreedDirectoryModal } from './components/BreedDirectoryModal';
 import { HowItWorksModal } from './components/HowItWorksModal';
-import { DbSchemaModal } from './components/DbSchemaModal';
-import { SellerDashboard } from './components/SellerDashboard';
-import { AdminDashboard } from './components/AdminDashboard';
-import { AiWeightEstimator } from './components/AiWeightEstimator';
-import { MarketIntelligence } from './components/MarketIntelligence';
 import { LoginModal } from './components/LoginModal';
 import type { UserRole } from './types';
+import { Loader2 } from 'lucide-react';
+
+// Heavier views load on first use, keeping the initial download small.
+const SellCattleWizard = lazy(() => import('./components/SellCattleWizard').then(m => ({ default: m.SellCattleWizard })));
+const SellerDashboard = lazy(() => import('./components/SellerDashboard').then(m => ({ default: m.SellerDashboard })));
+const AdminDashboard = lazy(() => import('./components/AdminDashboard').then(m => ({ default: m.AdminDashboard })));
+const AiWeightEstimator = lazy(() => import('./components/AiWeightEstimator').then(m => ({ default: m.AiWeightEstimator })));
+const MarketIntelligence = lazy(() => import('./components/MarketIntelligence').then(m => ({ default: m.MarketIntelligence })));
+const DbSchemaModal = lazy(() => import('./components/DbSchemaModal').then(m => ({ default: m.DbSchemaModal })));
+
+const ViewLoading: React.FC = () => (
+  <div className="py-24 flex items-center justify-center text-stone-500 text-sm gap-2">
+    <Loader2 className="w-5 h-5 animate-spin" /> Loading…
+  </div>
+);
 
 /**
  * Gate for pages that need a signed-in account with a given role. In offline
@@ -115,6 +124,7 @@ const MarketplaceContent: React.FC = () => {
     setIsFilterSidebarOpen,
     favorites,
     conversations,
+    currentUser,
     openChat,
     openCattleDetail,
     activeEstimatorCattle,
@@ -388,6 +398,7 @@ const MarketplaceContent: React.FC = () => {
           </div>
         )}
 
+        <Suspense fallback={<ViewLoading />}>
         {/* VIEW 2: SELL CATTLE WIZARD */}
         {activeTab === 'sell' && <RequireRole roles={['seller', 'admin']}><SellCattleWizard /></RequireRole>}
 
@@ -396,6 +407,7 @@ const MarketplaceContent: React.FC = () => {
 
         {/* VIEW 4: ADMIN SUPERVISOR */}
         {activeTab === 'admin' && <RequireRole roles={['admin']}><AdminDashboard /></RequireRole>}
+        </Suspense>
 
         {/* VIEW 5: FAVORITES / WATCHLIST */}
         {activeTab === 'favorites' && (
@@ -467,6 +479,8 @@ const MarketplaceContent: React.FC = () => {
               ) : (
                 conversations.map((conv) => {
                   const lastMsg = conv.messages && conv.messages.length > 0 ? conv.messages[conv.messages.length - 1] : null;
+                  const iAmBuyer = conv.buyerId === currentUser.id;
+                  const unread = unreadFor(conv, currentUser.id);
                   return (
                     <div
                       key={conv.id}
@@ -475,7 +489,7 @@ const MarketplaceContent: React.FC = () => {
                     >
                       <div className="flex items-center gap-4 min-w-0">
                         <img
-                          src={conv.cattle.photo}
+                          src={conv.cattle.photo || 'https://images.unsplash.com/photo-1546445317-29f4545e9d53?auto=format&fit=crop&w=800&q=80'}
                           alt={conv.cattle.title}
                           className="w-14 h-14 rounded-xl object-cover border border-stone-200 group-hover:border-emerald-600/60 transition"
                         />
@@ -494,7 +508,8 @@ const MarketplaceContent: React.FC = () => {
                             )}
                           </div>
                           <p className="text-xs text-stone-600 mt-0.5">
-                            Seller: <span className="text-stone-900 font-semibold">{conv.sellerName}</span> • {conv.cattle.district}
+                            {iAmBuyer ? 'Seller' : 'Buyer'}:{' '}
+                            <span className="text-stone-900 font-semibold">{iAmBuyer ? conv.sellerName : conv.buyerName}</span> • {conv.cattle.district}
                           </p>
                           <p className="text-xs text-stone-500 truncate mt-0.5">
                             {lastMsg ? lastMsg.text : 'Click to open conversation log...'}
@@ -506,6 +521,11 @@ const MarketplaceContent: React.FC = () => {
                         <span className="text-sm font-bold text-emerald-800 block">
                           {formatCurrency(conv.cattle.price, currency)}
                         </span>
+                        {unread > 0 && (
+                          <span className="inline-block mt-1 bg-rose-600 text-white text-[10px] font-bold px-2 py-0.5 rounded-full">
+                            {unread} new
+                          </span>
+                        )}
                         <ChevronRight className="w-4 h-4 text-stone-400 group-hover:text-emerald-700 ml-auto mt-1.5 transition" />
                       </div>
                     </div>
@@ -517,6 +537,7 @@ const MarketplaceContent: React.FC = () => {
         )}
 
         {/* VIEW 7: AI CATTLE WEIGHT & CONFORMATION ESTIMATOR */}
+        <Suspense fallback={<ViewLoading />}>
         {activeTab === 'ai-estimator' && (
           <AiWeightEstimator initialCattle={activeEstimatorCattle} />
         )}
@@ -525,6 +546,7 @@ const MarketplaceContent: React.FC = () => {
         {activeTab === 'market-intelligence' && (
           <MarketIntelligence />
         )}
+        </Suspense>
       </main>
 
       {/* Global Modals & Overlays */}
@@ -539,7 +561,11 @@ const MarketplaceContent: React.FC = () => {
       <SavedSearchesModal />
       <BreedDirectoryModal />
       <HowItWorksModal />
-      <DbSchemaModal isOpen={isDbModalOpen} onClose={() => setIsDbModalOpen(false)} />
+      {isDbModalOpen && (
+        <Suspense fallback={null}>
+          <DbSchemaModal isOpen onClose={() => setIsDbModalOpen(false)} />
+        </Suspense>
+      )}
 
       {/* Mobile Navigation Drawer for Sidebar Filters */}
       {isFilterSidebarOpen && (

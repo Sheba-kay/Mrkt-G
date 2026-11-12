@@ -16,12 +16,22 @@ import {
 import { useMarketplace } from '../context/MarketplaceContext';
 import { formatCurrency, formatRelativeTime } from '../utils/formatters';
 
+const Avatar: React.FC<{ src?: string; name: string; className?: string }> = ({ src, name, className = '' }) =>
+  src ? (
+    <img src={src} alt={name} className={`rounded-full object-cover flex-shrink-0 ${className}`} />
+  ) : (
+    <span className={`rounded-full bg-emerald-800 text-white font-bold flex items-center justify-center flex-shrink-0 ${className}`}>
+      {name.split(/\s+/).map(w => w[0]).join('').slice(0, 2).toUpperCase()}
+    </span>
+  );
+
 export const ChatModal: React.FC = () => {
   const {
     activeChatConversationId,
     closeChat,
     conversations,
     currentUser,
+    openReviewModal,
     currentRole,
     sendMessage,
     makeOffer,
@@ -75,10 +85,10 @@ export const ChatModal: React.FC = () => {
         {/* Chat Top Header: Participant & Close */}
         <div className="p-3.5 sm:p-4 border-b border-stone-800 flex items-center justify-between bg-stone-950/90">
           <div className="flex items-center gap-3">
-            <img
+            <Avatar
               src={isBuyer ? conversation.sellerAvatar : conversation.buyerAvatar}
-              alt="User"
-              className="w-10 h-10 rounded-full object-cover border border-amber-500/50"
+              name={isBuyer ? conversation.sellerName : conversation.buyerName}
+              className="w-10 h-10 text-xs border border-amber-500/50"
             />
             <div>
               <div className="flex items-center gap-1.5">
@@ -108,7 +118,7 @@ export const ChatModal: React.FC = () => {
             className="flex items-center gap-3 cursor-pointer group flex-1 min-w-0"
           >
             <img
-              src={conversation.cattle.photo}
+              src={conversation.cattle.photo || 'https://images.unsplash.com/photo-1546445317-29f4545e9d53?auto=format&fit=crop&w=800&q=80'}
               alt={conversation.cattle.title}
               className="w-12 h-12 rounded-xl object-cover border border-stone-800 group-hover:border-amber-500/60 transition"
             />
@@ -141,6 +151,14 @@ export const ChatModal: React.FC = () => {
               <CheckCircle className="w-4 h-4 text-emerald-400" />
               Deal Completed & Handover Confirmed!
             </span>
+            {isBuyer && !conversation.reviewed && (
+              <button
+                onClick={() => openReviewModal(conversation.sellerId, conversation.cattleId, conversation.cattle.title)}
+                className="bg-amber-500 hover:bg-amber-400 text-stone-950 font-bold px-3 py-1 rounded-lg text-xs transition"
+              >
+                Review seller
+              </button>
+            )}
           </div>
         ) : conversation.dealStatus === 'deal_accepted' ? (
           <div className="bg-amber-950/60 border-b border-amber-800/60 px-4 py-2.5 flex items-center justify-between gap-2 text-xs">
@@ -163,6 +181,11 @@ export const ChatModal: React.FC = () => {
                 Pending Offer: {formatCurrency(conversation.currentOffer, currency)}
               </span>
             </div>
+            {conversation.currentOfferBy === currentUser.id ? (
+              <span className="text-stone-400 italic">
+                Waiting for {isBuyer ? conversation.sellerName : conversation.buyerName} to respond
+              </span>
+            ) : (
             <div className="flex items-center gap-2">
               <button
                 onClick={() => acceptOffer(conversation.id)}
@@ -178,6 +201,7 @@ export const ChatModal: React.FC = () => {
                 Decline
               </button>
             </div>
+            )}
           </div>
         ) : null}
 
@@ -229,10 +253,10 @@ export const ChatModal: React.FC = () => {
                 className={`flex gap-2.5 items-end ${isMe ? 'justify-end' : 'justify-start'}`}
               >
                 {!isMe && (
-                  <img
+                  <Avatar
                     src={msg.senderAvatar}
-                    alt={msg.senderName}
-                    className="w-7 h-7 rounded-full object-cover mb-1 border border-stone-700"
+                    name={msg.senderName}
+                    className="w-7 h-7 text-[10px] mb-1 border border-stone-700"
                   />
                 )}
                 <div

@@ -29,7 +29,7 @@ class ConsoleEmailProvider implements EmailProvider {
  */
 class SmtpEmailProvider implements EmailProvider {
   readonly name = 'smtp';
-  private transport: nodemailer.Transporter;
+  private transport: ReturnType<typeof nodemailer.createTransport>;
 
   constructor(private from: string) {
     const port = Number(process.env.SMTP_PORT || 587);

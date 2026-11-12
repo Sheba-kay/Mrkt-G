@@ -3,6 +3,7 @@ import confetti from 'canvas-confetti';
 import { listingsApi, type ListingCounter } from '../api/listingsApi';
 import { reportsApi } from '../api/reportsApi';
 import { authApi } from '../api/authApi';
+import { inboxApi, type Inbox } from '../api/inboxApi';
 import {
   CattleListing,
   CattleType,
@@ -163,6 +164,16 @@ const initialFilters: FilterState = {
 
 const MarketplaceContext = createContext<MarketplaceContextType | undefined>(undefined);
 
+/** How often the signed-in user's inbox is refreshed while the tab is visible. */
+const INBOX_POLL_MS = 20_000;
+
+/** Unread messages for `userId` in a conversation they take part in. */
+export const unreadFor = (conv: Conversation, userId: string) =>
+  conv.buyerId === userId ? conv.unreadCountBuyer : conv.sellerId === userId ? conv.unreadCountSeller : 0;
+
+const clearUnread = (conv: Conversation, userId: string): Conversation =>
+  conv.buyerId === userId ? { ...conv, unreadCountBuyer: 0 } : { ...conv, unreadCountSeller: 0 };
+
 /** Placeholder identity for signed-out visitors (never sent to the server). */
 const GUEST_USER: User = {
   id: 'guest',
@@ -216,13 +227,13 @@ export const MarketplaceProvider: React.FC<{ children: React.ReactNode }> = ({ c
   const [dataSource, setDataSource] = useState<'loading' | 'database' | 'offline'>('loading');
   const dataSourceRef = useRef(dataSource);
   dataSourceRef.current = dataSource;
-  const [favorites, setFavorites] = useState<string[]>(['cat-001', 'cat-002']);
+  const [favorites, setFavorites] = useState<string[]>([]);
   const [comparedCattleIds, setComparedCattleIds] = useState<string[]>([]);
-  const [savedSearches, setSavedSearches] = useState<SavedSearch[]>(MOCK_SAVED_SEARCHES);
-  const [conversations, setConversations] = useState<Conversation[]>(MOCK_CONVERSATIONS);
-  const [reviews, setReviews] = useState<Review[]>(MOCK_REVIEWS);
+  const [savedSearches, setSavedSearches] = useState<SavedSearch[]>([]);
+  const [conversations, setConversations] = useState<Conversation[]>([]);
+  const [reviews, setReviews] = useState<Review[]>([]);
   const [reports, setReports] = useState<Report[]>([]);
-  const [notifications, setNotifications] = useState<AppNotification[]>(MOCK_NOTIFICATIONS);
+  const [notifications, setNotifications] = useState<AppNotification[]>([]);
   const [filters, setFilters] = useState<FilterState>(initialFilters);
 
   // ---------------------------------------------------------------------------
@@ -240,10 +251,19 @@ export const MarketplaceProvider: React.FC<{ children: React.ReactNode }> = ({ c
       if (dataSourceRef.current !== 'database') {
         setListings(MOCK_CATTLE);
         setReports(MOCK_REPORTS);
+        setFavorites(['cat-001', 'cat-002']);
+        setSavedSearches(MOCK_SAVED_SEARCHES);
+        setConversations(MOCK_CONVERSATIONS);
+        setNotifications(MOCK_NOTIFICATIONS);
+        setReviews(MOCK_REVIEWS);
         setDataSource('offline');
       }
       return;
     }
+
+    inboxApi.listReviews()
+      .then(setReviews)
+      .catch(err => console.warn('Could not load reviews', err));
 
     try {
       const { user } = await authApi.me();
@@ -271,6 +291,86 @@ export const MarketplaceProvider: React.FC<{ children: React.ReactNode }> = ({ c
       .catch(err => console.error('Could not load reports', err));
     return () => { cancelled = true; };
   }, [dataSource, authUser?.id, authUser?.role]);
+
+  // ---------------------------------------------------------------------------
+  // Per-user inbox (favourites, saved searches, conversations, notifications)
+  // ---------------------------------------------------------------------------
+
+  const activeChatRef = useRef<string | null>(null);
+  activeChatRef.current = activeChatConversationId;
+  const authUserRef = useRef<User | null>(authUser);
+  authUserRef.current = authUser;
+
+  const applyInbox = useCallback((inbox: Inbox, userId: string) => {
+    setFavorites(inbox.favorites);
+    setSavedSearches(inbox.savedSearches);
+    setNotifications(inbox.notifications);
+    // An open chat is being read: clear its unread count as messages arrive.
+    const openId = activeChatRef.current;
+    const open = openId ? inbox.conversations.find(c => c.id === openId) : undefined;
+    if (open && unreadFor(open, userId) > 0) {
+      inboxApi.markConversationRead(open.id).catch(() => {});
+      setConversations(inbox.conversations.map(c => (c.id === open.id ? clearUnread(c, userId) : c)));
+    } else {
+      setConversations(inbox.conversations);
+    }
+  }, []);
+
+  const refreshInbox = useCallback(async () => {
+    const user = authUserRef.current;
+    if (dataSourceRef.current !== 'database' || !user) return;
+    try {
+      const inbox = await inboxApi.load();
+      if (authUserRef.current?.id === user.id) applyInbox(inbox, user.id);
+    } catch (err) {
+      console.warn('Could not refresh inbox', err);
+    }
+  }, [applyInbox]);
+
+  // Load on sign-in, clear on sign-out, poll while the tab is visible.
+  useEffect(() => {
+    if (dataSource !== 'database') return;
+    if (!authUser) {
+      setFavorites([]);
+      setSavedSearches([]);
+      setConversations([]);
+      setNotifications([]);
+      return;
+    }
+    refreshInbox();
+    const timer = setInterval(() => {
+      if (document.visibilityState === 'visible') refreshInbox();
+    }, INBOX_POLL_MS);
+    const onFocus = () => refreshInbox();
+    window.addEventListener('focus', onFocus);
+    return () => {
+      clearInterval(timer);
+      window.removeEventListener('focus', onFocus);
+    };
+  }, [dataSource, authUser?.id, refreshInbox]);
+
+  const upsertConversation = (conv: Conversation) => {
+    setConversations(prev =>
+      [conv, ...prev.filter(c => c.id !== conv.id)].sort((a, b) => b.updatedAt.localeCompare(a.updatedAt))
+    );
+  };
+
+  /** Run a conversation action on the server and show the result. */
+  const runConversationAction = (
+    operation: () => Promise<Conversation>,
+    failureMessage: string,
+    onDone?: (c: Conversation) => void
+  ) => {
+    operation()
+      .then(conv => {
+        upsertConversation(conv);
+        onDone?.(conv);
+      })
+      .catch(err => {
+        alert(`${failureMessage}: ${err?.message || 'Unknown error'}`);
+        refreshInbox();
+      });
+  };
 
   const replaceListing = (updated: CattleListing) => {
     setListings(prev => prev.map(c => (c.id === updated.id ? updated : c)));
@@ -563,6 +663,11 @@ export const MarketplaceProvider: React.FC<{ children: React.ReactNode }> = ({ c
 
   const openChat = (conversationId: string) => {
     setActiveChatConversationId(conversationId);
+    const userId = currentUser.id;
+    const conv = conversations.find(c => c.id === conversationId);
+    if (!conv || unreadFor(conv, userId) === 0) return;
+    setConversations(prev => prev.map(c => (c.id === conversationId ? clearUnread(c, userId) : c)));
+    if (dataSourceRef.current === 'database') inboxApi.markConversationRead(conversationId).catch(() => {});
   };
 
   const closeChat = () => {
@@ -610,9 +715,22 @@ export const MarketplaceProvider: React.FC<{ children: React.ReactNode }> = ({ c
     // Side effects stay outside the state updater (StrictMode runs updaters twice).
     const exists = favorites.includes(cattleId);
     const delta = exists ? -1 : 1;
-    setFavorites(prev => (exists ? prev.filter(id => id !== cattleId) : prev.includes(cattleId) ? prev : [...prev, cattleId]));
-    setListings(all => all.map(c => c.id === cattleId ? { ...c, favoritesCount: Math.max(0, c.favoritesCount + delta) } : c));
-    bumpCounter(cattleId, 'favorites', delta);
+    const setLocal = (on: boolean) =>
+      setFavorites(prev => (on ? (prev.includes(cattleId) ? prev : [...prev, cattleId]) : prev.filter(id => id !== cattleId)));
+    const setCount = (count: (current: number) => number) =>
+      setListings(all => all.map(c => (c.id === cattleId ? { ...c, favoritesCount: Math.max(0, count(c.favoritesCount)) } : c)));
+
+    setLocal(!exists);
+    setCount(n => n + delta);
+    if (dataSourceRef.current !== 'database') return;
+
+    (exists ? inboxApi.removeFavorite(cattleId) : inboxApi.addFavorite(cattleId))
+      .then(({ favoritesCount }) => setCount(() => favoritesCount))
+      .catch(err => {
+        setLocal(exists);
+        setCount(n => n - delta);
+        alert(`Could not update favourites: ${err?.message || 'Unknown error'}`);
+      });
   };
 
   const toggleCompare = (cattleId: string) => {
@@ -636,7 +754,7 @@ export const MarketplaceProvider: React.FC<{ children: React.ReactNode }> = ({ c
     setComparedCattleIds([]);
   };
 
-  const startConversationWithSeller = (cattleId: string): string => {
+  const startConversationWithSellerDemo = (cattleId: string): string => {
     if (!ensureSignedIn('Sign in to message the seller.')) return '';
     const cattle = listings.find(c => c.id === cattleId);
     if (!cattle) return '';
@@ -724,7 +842,7 @@ export const MarketplaceProvider: React.FC<{ children: React.ReactNode }> = ({ c
     return newConvId;
   };
 
-  const sendMessage = (conversationId: string, text: string) => {
+  const sendMessageDemo = (conversationId: string, text: string) => {
     if (!ensureSignedIn('Sign in to send messages.')) return;
     const newMessage: Message = {
       id: `msg-${Date.now()}`,
@@ -780,6 +898,67 @@ export const MarketplaceProvider: React.FC<{ children: React.ReactNode }> = ({ c
     }
   };
 
+  const isLiveNow = () => dataSourceRef.current === 'database';
+
+  const startConversationWithSeller = (cattleId: string): string => {
+    if (!isLiveNow()) return startConversationWithSellerDemo(cattleId);
+    if (!ensureSignedIn('Sign in to message the seller.')) return '';
+    const existing = conversations.find(c => c.cattleId === cattleId && c.buyerId === authUser?.id);
+    if (existing) {
+      openChat(existing.id);
+      return existing.id;
+    }
+    runConversationAction(() => inboxApi.startConversation(cattleId), 'Could not start the conversation', conv => {
+      setListings(prev => prev.map(c => (c.id === cattleId ? { ...c, inquiriesCount: c.inquiriesCount + 1 } : c)));
+      setActiveChatConversationId(conv.id);
+    });
+    return '';
+  };
+
+  const sendMessage = (conversationId: string, text: string) => {
+    if (!isLiveNow()) return sendMessageDemo(conversationId, text);
+    if (!ensureSignedIn('Sign in to send messages.')) return;
+    runConversationAction(() => inboxApi.sendMessage(conversationId, text), 'Message not sent');
+  };
+
+  const makeOffer = (conversationId: string, amount: number) => {
+    if (!isLiveNow()) return makeOfferDemo(conversationId, amount);
+    if (!ensureSignedIn('Sign in to make an offer.')) return;
+    runConversationAction(() => inboxApi.makeOffer(conversationId, Math.round(amount)), 'Offer not sent', () => {
+      try {
+        confetti({ particleCount: 40, spread: 60, origin: { y: 0.8 } });
+      } catch {}
+    });
+  };
+
+  const acceptOffer = (conversationId: string) => {
+    if (!isLiveNow()) return acceptOfferDemo(conversationId);
+    runConversationAction(() => inboxApi.acceptOffer(conversationId), 'Could not accept the offer', () => {
+      try {
+        confetti({ particleCount: 80, spread: 70, origin: { y: 0.6 } });
+      } catch {}
+    });
+  };
+
+  const declineOffer = (conversationId: string) => {
+    if (!isLiveNow()) return declineOfferDemo(conversationId);
+    runConversationAction(() => inboxApi.declineOffer(conversationId), 'Could not decline the offer');
+  };
+
+  const completeDeal = (conversationId: string) => {
+    if (!isLiveNow()) return completeDealDemo(conversationId);
+    runConversationAction(() => inboxApi.completeDeal(conversationId), 'Could not complete the deal', conv => {
+      setListings(prev => prev.map(c => (c.id === conv.cattleId ? { ...c, status: 'sold' } : c)));
+      try {
+        confetti({ particleCount: 120, spread: 90, origin: { y: 0.5 } });
+      } catch {}
+      // The buyer is invited to review the seller.
+      if (conv.buyerId === authUser?.id) {
+        setTimeout(() => openReviewModal(conv.sellerId, conv.cattleId, conv.cattle.title), 1000);
+      }
+    });
+  };
+
   const autoReplyReplyGen = (prompt: string, title: string) => {
     const p = prompt.toLowerCase();
     if (p.includes('price') || p.includes('negotiable') || p.includes('ugx')) {
@@ -791,7 +970,7 @@ export const MarketplaceProvider: React.FC<{ children: React.ReactNode }> = ({ c
     return `Thank you for the message regarding ${title}. We ensure all paperwork and animal health requirements are fulfilled for safe transfer.`;
   };
 
-  const makeOffer = (conversationId: string, amount: number) => {
+  const makeOfferDemo = (conversationId: string, amount: number) => {
     if (!ensureSignedIn('Sign in to make an offer.')) return;
     const offerMessage: Message = {
       id: `msg-${Date.now()}`,
@@ -892,7 +1071,7 @@ export const MarketplaceProvider: React.FC<{ children: React.ReactNode }> = ({ c
     }
   };
 
-  const acceptOffer = (conversationId: string) => {
+  const acceptOfferDemo = (conversationId: string) => {
     setConversations(prev => prev.map(conv => {
       if (conv.id === conversationId) {
         const acceptMsg: Message = {
@@ -921,7 +1100,7 @@ export const MarketplaceProvider: React.FC<{ children: React.ReactNode }> = ({ c
     } catch {}
   };
 
-  const declineOffer = (conversationId: string) => {
+  const declineOfferDemo = (conversationId: string) => {
     setConversations(prev => prev.map(conv => {
       if (conv.id === conversationId) {
         const declineMsg: Message = {
@@ -946,7 +1125,7 @@ export const MarketplaceProvider: React.FC<{ children: React.ReactNode }> = ({ c
     }));
   };
 
-  const completeDeal = (conversationId: string) => {
+  const completeDealDemo = (conversationId: string) => {
     const conv = conversations.find(c => c.id === conversationId);
     if (!conv) return;
 
@@ -988,6 +1167,23 @@ export const MarketplaceProvider: React.FC<{ children: React.ReactNode }> = ({ c
   };
 
   const addReview = (sellerId: string, cattleId: string, cattleTitle: string, rating: number, comment: string) => {
+    if (isLiveNow()) {
+      inboxApi.createReview({ cattleId, rating, comment })
+        .then(({ review, sellerRating, sellerReviewCount }) => {
+          setReviews(prev => [review, ...prev]);
+          // Every listing embeds its seller: refresh the seller's rating everywhere.
+          setListings(prev => prev.map(c => (c.seller.id === sellerId
+            ? { ...c, seller: { ...c.seller, rating: sellerRating, reviewCount: sellerReviewCount } }
+            : c)));
+          setConversations(prev => prev.map(c => (c.cattleId === cattleId && c.buyerId === authUser?.id ? { ...c, reviewed: true } : c)));
+          closeReviewModal();
+          try {
+            confetti({ particleCount: 50, spread: 60, origin: { y: 0.7 } });
+          } catch {}
+        })
+        .catch(err => alert(`Could not save your review: ${err?.message || 'Unknown error'}`));
+      return;
+    }
     const newRev: Review = {
       id: `rev-${Date.now()}`,
       reviewerId: currentUser.id,
@@ -1218,24 +1414,53 @@ export const MarketplaceProvider: React.FC<{ children: React.ReactNode }> = ({ c
       createdAt: new Date().toISOString()
     };
 
-    setSavedSearches(prev => [newSaved, ...prev]);
     setIsSavedSearchesModalOpen(true);
+    if (!isLiveNow()) {
+      setSavedSearches(prev => [newSaved, ...prev]);
+      return;
+    }
+    // Drop empty filters so the stored search only holds what was chosen.
+    const parameters = Object.fromEntries(
+      Object.entries(newSaved.parameters).filter(([, v]) => v !== undefined && v !== '' && v !== false)
+    ) as SavedSearch['parameters'];
+    inboxApi.saveSearch({ title: newSaved.title.slice(0, 255), parameters, matchCount: filteredListings.length })
+      .then(saved => setSavedSearches(prev => [saved, ...prev]))
+      .catch(err => alert(`Could not save this search: ${err?.message || 'Unknown error'}`));
   };
 
   const deleteSavedSearch = (id: string) => {
     setSavedSearches(prev => prev.filter(s => s.id !== id));
+    if (isLiveNow()) {
+      inboxApi.deleteSearch(id).catch(err => {
+        alert(`Could not delete the saved search: ${err?.message || 'Unknown error'}`);
+        refreshInbox();
+      });
+    }
   };
 
   const toggleSavedSearchAlerts = (id: string) => {
-    setSavedSearches(prev => prev.map(s => s.id === id ? { ...s, notificationsEnabled: !s.notificationsEnabled } : s));
+    const current = savedSearches.find(s => s.id === id);
+    if (!current) return;
+    const enabled = !current.notificationsEnabled;
+    setSavedSearches(prev => prev.map(s => (s.id === id ? { ...s, notificationsEnabled: enabled } : s)));
+    if (isLiveNow()) {
+      inboxApi.setSearchAlerts(id, enabled).catch(err => {
+        alert(`Could not update alerts: ${err?.message || 'Unknown error'}`);
+        refreshInbox();
+      });
+    }
   };
 
   const markNotificationRead = (id: string) => {
-    setNotifications(prev => prev.map(n => n.id === id ? { ...n, read: true } : n));
+    if (!notifications.some(n => n.id === id && !n.read)) return;
+    setNotifications(prev => prev.map(n => (n.id === id ? { ...n, read: true } : n)));
+    if (isLiveNow()) inboxApi.markNotificationRead(id).catch(() => {});
   };
 
   const markAllNotificationsRead = () => {
+    if (!notifications.some(n => !n.read)) return;
     setNotifications(prev => prev.map(n => ({ ...n, read: true })));
+    if (isLiveNow()) inboxApi.markAllNotificationsRead().catch(() => {});
   };
 
   return (

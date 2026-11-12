@@ -1,4 +1,5 @@
-import React, { useEffect, useMemo, useState } from 'react';
+import React, { Suspense, lazy, useEffect, useMemo, useState } from 'react';
+
 import {
   ShieldAlert,
   ShieldCheck,
@@ -16,9 +17,10 @@ import {
 } from 'lucide-react';
 import { useMarketplace } from '../context/MarketplaceContext';
 import { formatCurrency, formatRelativeTime } from '../utils/formatters';
-import { DbSchemaModal } from './DbSchemaModal';
 import { reportsApi } from '../api/reportsApi';
 import type { AdminStats } from '../types';
+
+const DbSchemaModal = lazy(() => import('./DbSchemaModal').then(m => ({ default: m.DbSchemaModal })));
 
 const THIRTY_DAYS_MS = 30 * 24 * 60 * 60 * 1000;
 
@@ -319,10 +321,11 @@ export const AdminDashboard: React.FC = () => {
       </div>
 
       {/* Database Schema & SQL Export Modal */}
-      <DbSchemaModal
-        isOpen={isDbModalOpen}
-        onClose={() => setIsDbModalOpen(false)}
-      />
+      {isDbModalOpen && (
+        <Suspense fallback={null}>
+          <DbSchemaModal isOpen onClose={() => setIsDbModalOpen(false)} />
+        </Suspense>
+      )}
     </div>
   );
 };

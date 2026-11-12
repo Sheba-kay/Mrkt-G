@@ -11,9 +11,17 @@ import {
   jsonb,
   uuid,
   index,
-  uniqueIndex
+  uniqueIndex,
+  customType
 } from 'drizzle-orm/pg-core';
 import { relations } from 'drizzle-orm';
+
+/** PostgreSQL BYTEA (binary) column. */
+const bytea = customType<{ data: Buffer }>({
+  dataType() {
+    return 'bytea';
+  }
+});
 
 // ==========================================
 // POSTGRESQL ENUMS
@@ -152,12 +160,13 @@ export const users = pgTable(
   {
     id: text('id').primaryKey(),
     name: varchar('name', { length: 255 }).notNull(),
-    phone: varchar('phone', { length: 50 }).notNull().unique(),
-    email: varchar('email', { length: 255 }).notNull().unique(),
+    phone: varchar('phone', { length: 50 }).notNull(), // contact number, not unique
+    email: varchar('email', { length: 255 }).unique(), // lower-case sign-in identifier
     passwordHash: text('password_hash'),
     role: userRoleEnum('role').default('seller').notNull(),
     verificationStatus: verificationStatusEnum('verification_status').default('unverified').notNull(),
     verifiedPhone: boolean('verified_phone').default(false).notNull(),
+    verifiedEmail: boolean('verified_email').default(false).notNull(),
     verifiedId: boolean('verified_id').default(false).notNull(),
     avatarUrl: text('avatar_url'),
     location: varchar('location', { length: 255 }).notNull(),
@@ -176,7 +185,8 @@ export const users = pgTable(
   (table) => [
     index('users_district_idx').on(table.district),
     index('users_role_idx').on(table.role),
-    index('users_verification_idx').on(table.verificationStatus)
+    index('users_verification_idx').on(table.verificationStatus),
+    index('idx_users_phone').on(table.phone)
   ]
 );
 
@@ -416,6 +426,8 @@ export const reviews = pgTable(
     comment: text('comment').notNull(),
     verifiedDeal: boolean('verified_deal').default(true).notNull(),
     reviewerRole: varchar('reviewer_role', { length: 50 }).default('Verified Buyer').notNull(),
+    // The completed deal being reviewed (one review per deal).
+    conversationId: text('conversation_id').references(() => conversations.id, { onDelete: 'set null' }).unique(),
     createdAt: timestamp('created_at', { withTimezone: true }).defaultNow().notNull()
   },
   (table) => [
@@ -684,6 +696,67 @@ export const escrowTransactions = pgTable(
     index('escrow_cattle_idx').on(table.cattleId),
     index('escrow_status_idx').on(table.paymentStatus)
   ]
+);
+
+// ==========================================
+// SECURITY & ACCESS (email sign-in, sessions, rate limits)
+// ==========================================
+
+export const otpCodes = pgTable(
+  'otp_codes',
+  {
+    id: varchar('id', { length: 64 }).primaryKey(),
+    email: varchar('email', { length: 254 }).notNull(),
+    codeHash: text('code_hash').notNull(),
+    attempts: integer('attempts').default(0).notNull(),
+    expiresAt: timestamp('expires_at', { withTimezone: true }).notNull(),
+    consumedAt: timestamp('consumed_at', { withTimezone: true }),
+    requestIp: varchar('request_ip', { length: 64 }),
+    createdAt: timestamp('created_at', { withTimezone: true }).defaultNow().notNull()
+  },
+  (table) => [index('idx_otp_codes_email_created').on(table.email, table.createdAt)]
+);
+
+export const userSessions = pgTable(
+  'user_sessions',
+  {
+    id: varchar('id', { length: 64 }).primaryKey(),
+    userId: varchar('user_id', { length: 64 }).notNull().references(() => users.id, { onDelete: 'cascade' }),
+    tokenHash: text('token_hash').notNull().unique(),
+    userAgent: text('user_agent'),
+    ip: varchar('ip', { length: 64 }),
+    expiresAt: timestamp('expires_at', { withTimezone: true }).notNull(),
+    lastSeenAt: timestamp('last_seen_at', { withTimezone: true }).defaultNow().notNull(),
+    createdAt: timestamp('created_at', { withTimezone: true }).defaultNow().notNull()
+  },
+  (table) => [
+    index('idx_user_sessions_user').on(table.userId),
+    index('idx_user_sessions_expires').on(table.expiresAt)
+  ]
+);
+
+export const photoBlobs = pgTable(
+  'photo_blobs',
+  {
+    id: varchar('id', { length: 64 }).primaryKey(),
+    contentType: varchar('content_type', { length: 50 }).notNull(),
+    data: bytea('data').notNull(),
+    sizeBytes: integer('size_bytes').notNull(),
+    uploadedBy: varchar('uploaded_by', { length: 64 }).references(() => users.id, { onDelete: 'set null' }),
+    createdAt: timestamp('created_at', { withTimezone: true }).defaultNow().notNull()
+  },
+  (table) => [index('idx_photo_blobs_created').on(table.createdAt)]
+);
+
+export const rateLimits = pgTable(
+  'rate_limits',
+  {
+    key: varchar('key', { length: 200 }).primaryKey(),
+    windowStart: timestamp('window_start', { withTimezone: true }).notNull(),
+    expiresAt: timestamp('expires_at', { withTimezone: true }).notNull(),
+    hits: integer('hits').default(0).notNull()
+  },
+  (table) => [index('idx_rate_limits_expires').on(table.expiresAt)]
 );
 
 // ==========================================
