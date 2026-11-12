@@ -12,10 +12,15 @@ import {
   type CounterName
 } from './listingsRepo.ts';
 import { handleDbError as handleError, ID_PATTERN } from './db.ts';
+import { requireAuth, requireRole, isAdmin } from './auth.ts';
 
-// NOTE: there is no authentication yet, so these routes trust the caller
-// (including `sellerId` on create and the admin-only verify route). Ownership
-// and role checks belong here once auth lands.
+// Authorisation rules:
+//  - anyone may read listings and record a view;
+//  - sellers (and admins) create listings, always as themselves;
+//  - only the owner or an admin may edit/delete a listing;
+//  - owners may only move between active/paused/sold; approving, rejecting,
+//    flagging and featuring are admin-only.
+const OWNER_SETTABLE_STATUSES = ['active', 'paused', 'sold'];
 
 const CATTLE_TYPES = ['Bull', 'Cow', 'Heifer', 'Calf', 'Steer', 'Breeding Stock'];
 const SEXES = ['Male', 'Female'];
@@ -126,11 +131,6 @@ function validateListing(body: any, mode: 'create' | 'update'): { value: Listing
     for (const field of REQUIRED_ON_CREATE) {
       if (value[field] === undefined || value[field] === null) errors.push(`${field} is required.`);
     }
-    if (typeof body.sellerId !== 'string' || !ID_PATTERN.test(body.sellerId)) {
-      errors.push('sellerId is required.');
-    } else {
-      value.sellerId = body.sellerId;
-    }
     if (body.id !== undefined) {
       if (typeof body.id !== 'string' || !ID_PATTERN.test(body.id)) errors.push('id must be 1-64 letters, digits, - or _.');
       else value.id = body.id;
@@ -160,21 +160,56 @@ listingsRouter.get('/listings/:id', async (req, res) => {
   }
 });
 
-listingsRouter.post('/listings', async (req, res) => {
+listingsRouter.post('/listings', requireRole('seller', 'admin'), async (req, res) => {
   const { value, errors } = validateListing(req.body, 'create');
   if (errors.length) return res.status(400).json({ error: 'Invalid listing.', details: errors });
+  if (!isAdmin(req)) {
+    if (value.featured) return res.status(403).json({ error: 'Only moderators can feature listings.' });
+    if (value.status && value.status !== 'active') {
+      return res.status(403).json({ error: 'New listings must start as active.' });
+    }
+  }
   try {
-    const created = await createListing(value as ListingInput & { sellerId: string });
+    // The seller is always the signed-in user, whatever the body says.
+    const created = await createListing({ ...value, sellerId: req.user!.id });
     res.status(201).json(created);
   } catch (err) {
     handleError(res, err, 'create listing');
   }
 });
 
-listingsRouter.patch('/listings/:id', async (req, res) => {
+/** Load the listing and check the caller may change it. Sends the error response itself. */
+async function loadOwnedListing(req: express.Request, res: express.Response) {
+  const listing = await getListing(req.params.id);
+  if (!listing) {
+    res.status(404).json({ error: 'Listing not found.' });
+    return null;
+  }
+  if (!isAdmin(req) && listing.sellerId !== req.user!.id) {
+    res.status(403).json({ error: 'You can only change your own listings.' });
+    return null;
+  }
+  return listing;
+}
+
+listingsRouter.patch('/listings/:id', requireAuth, async (req, res) => {
   const { value, errors } = validateListing(req.body, 'update');
   if (errors.length) return res.status(400).json({ error: 'Invalid listing update.', details: errors });
   try {
+    const listing = await loadOwnedListing(req, res);
+    if (!listing) return;
+
+    if (!isAdmin(req)) {
+      if (value.featured !== undefined && value.featured !== listing.featured) {
+        return res.status(403).json({ error: 'Only moderators can feature listings.' });
+      }
+      if (value.status !== undefined && value.status !== listing.status) {
+        if (!OWNER_SETTABLE_STATUSES.includes(listing.status) || !OWNER_SETTABLE_STATUSES.includes(value.status)) {
+          return res.status(403).json({ error: 'This status change needs a moderator.' });
+        }
+      }
+    }
+
     const updated = await updateListing(req.params.id, value);
     if (!updated) return res.status(404).json({ error: 'Listing not found.' });
     res.json(updated);
@@ -183,8 +218,10 @@ listingsRouter.patch('/listings/:id', async (req, res) => {
   }
 });
 
-listingsRouter.delete('/listings/:id', async (req, res) => {
+listingsRouter.delete('/listings/:id', requireAuth, async (req, res) => {
   try {
+    const listing = await loadOwnedListing(req, res);
+    if (!listing) return;
     const deleted = await deleteListing(req.params.id);
     if (!deleted) return res.status(404).json({ error: 'Listing not found.' });
     res.status(204).end();
@@ -193,15 +230,18 @@ listingsRouter.delete('/listings/:id', async (req, res) => {
   }
 });
 
-// Engagement counters (views, favourites, inquiries).
+// Engagement counters. Views are anonymous; favourites/inquiries need an account.
 listingsRouter.post('/listings/:id/counters', async (req, res) => {
-  const counter = req.body?.counter as CounterName;
+  const counter = req.body?.counter;
   const delta = req.body?.delta ?? 1;
-  if (!(counter in COUNTER_COLUMNS) || (delta !== 1 && delta !== -1)) {
+  if (typeof counter !== 'string' || !Object.hasOwn(COUNTER_COLUMNS, counter) || (delta !== 1 && delta !== -1)) {
     return res.status(400).json({ error: `counter must be one of ${Object.keys(COUNTER_COLUMNS).join(', ')}; delta must be 1 or -1.` });
   }
+  if (counter !== 'views' && !req.user) {
+    return res.status(401).json({ error: 'Please sign in to continue.' });
+  }
   try {
-    const ok = await incrementCounter(req.params.id, counter, delta);
+    const ok = await incrementCounter(req.params.id, counter as CounterName, delta);
     if (!ok) return res.status(404).json({ error: 'Listing not found.' });
     res.status(204).end();
   } catch (err) {
@@ -210,7 +250,7 @@ listingsRouter.post('/listings/:id/counters', async (req, res) => {
 });
 
 // Admin: mark a seller as verified (ID + phone).
-listingsRouter.post('/users/:id/verify', async (req, res) => {
+listingsRouter.post('/users/:id/verify', requireRole('admin'), async (req, res) => {
   try {
     const user = await verifySeller(req.params.id);
     if (!user) return res.status(404).json({ error: 'User not found.' });

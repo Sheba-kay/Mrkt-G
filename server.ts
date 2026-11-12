@@ -13,11 +13,22 @@ import {
 } from './src/db/dbServer.ts';
 import { listingsRouter } from './src/server/listingsRoutes.ts';
 import { reportsRouter } from './src/server/reportsRoutes.ts';
+import { authRouter } from './src/server/authRoutes.ts';
+import { loadSession, checkOrigin } from './src/server/auth.ts';
+import { purgeExpiredAuthRows } from './src/server/authRepo.ts';
+import { rateLimit } from './src/server/rateLimit.ts';
 
 
 const app = express();
 const PORT = Number(process.env.PORT) || 3000;
 const IS_PRODUCTION = process.env.NODE_ENV === 'production';
+
+// Behind a reverse proxy / load balancer (Cloud Run, nginx), set TRUST_PROXY
+// (e.g. "1") so req.ip — used for rate limiting — is the real client address.
+if (process.env.TRUST_PROXY) {
+  const v = process.env.TRUST_PROXY;
+  app.set('trust proxy', /^\d+$/.test(v) ? Number(v) : v === 'true' ? true : v);
+}
 
 // Only routes that carry base64 photos accept large bodies; everything else
 // gets the small default limit. body-parser skips already-parsed requests.
@@ -42,11 +53,13 @@ function tokensMatch(provided: string, expected: string): boolean {
 /**
  * Guards the database administration routes, which can repoint the server's
  * database and execute DDL.
- *  - DB_ADMIN_TOKEN set  -> requests must send a matching `x-admin-token` header.
+ *  - a signed-in admin is always allowed;
+ *  - DB_ADMIN_TOKEN set  -> otherwise requests must send a matching `x-admin-token` header.
  *  - production, no token -> routes are disabled entirely.
  *  - development, no token -> only loopback (localhost) clients are allowed.
  */
 const requireDbAdmin: express.RequestHandler = (req, res, next) => {
+  if (req.user?.role === 'admin') return next();
   const expected = process.env.DB_ADMIN_TOKEN;
   if (expected) {
     const provided = req.get('x-admin-token') || '';
@@ -60,31 +73,7 @@ const requireDbAdmin: express.RequestHandler = (req, res, next) => {
   return res.status(403).json({ error: 'Database administration is only available from localhost.' });
 };
 
-/** Minimal fixed-window, per-IP rate limiter (in-memory, single instance). */
-function rateLimit({ windowMs, max }: { windowMs: number; max: number }): express.RequestHandler {
-  const hits = new Map<string, { count: number; resetAt: number }>();
-  setInterval(() => {
-    const now = Date.now();
-    for (const [key, entry] of hits) if (entry.resetAt <= now) hits.delete(key);
-  }, windowMs).unref();
-
-  return (req, res, next) => {
-    const key = req.ip || req.socket.remoteAddress || 'unknown';
-    const now = Date.now();
-    let entry = hits.get(key);
-    if (!entry || entry.resetAt <= now) {
-      entry = { count: 0, resetAt: now + windowMs };
-      hits.set(key, entry);
-    }
-    entry.count++;
-    if (entry.count > max) {
-      res.setHeader('Retry-After', Math.ceil((entry.resetAt - now) / 1000));
-      return res.status(429).json({ error: 'Too many requests. Please try again shortly.' });
-    }
-    next();
-  };
-}
-
+app.use('/api', checkOrigin, loadSession);
 app.use('/api/db', requireDbAdmin);
 app.use('/api/ai', rateLimit({ windowMs: 60_000, max: Number(process.env.AI_RATE_LIMIT_PER_MIN) || 10 }));
 
@@ -178,6 +167,7 @@ app.post('/api/db/apply-seed', async (req, res) => {
 });
 
 // Listings & seller CRUD (PostgreSQL-backed)
+app.use('/api', authRouter);
 app.use('/api', listingsRouter);
 app.use('/api', reportsRouter);
 
@@ -385,6 +375,11 @@ async function startServer() {
       res.sendFile(path.join(distPath, 'index.html'));
     });
   }
+
+  // Hourly cleanup of expired sessions and old one-time codes.
+  setInterval(() => {
+    purgeExpiredAuthRows().catch(() => {});
+  }, 60 * 60_000).unref();
 
   app.listen(PORT, '0.0.0.0', () => {
     console.log(`Cattle Marketplace Server running on port ${PORT}`);

@@ -13,7 +13,7 @@ export function mapUser(u: any): User {
     id: u.id,
     name: u.name,
     phone: u.phone,
-    email: u.email,
+    email: u.email ?? '',
     role: u.role,
     verificationStatus: u.verification_status,
     verifiedPhone: !!u.verified_phone,

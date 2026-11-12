@@ -11,6 +11,7 @@ import 'dotenv/config';
 import pg from 'pg';
 import { MOCK_USERS, MOCK_CATTLE, MOCK_REPORTS } from '../src/data/mockData.ts';
 import { getDatabaseConnectionString } from '../src/db/dbServer.ts';
+import { normalizePhone } from '../src/server/phone.ts';
 
 async function main() {
   const connectionString = getDatabaseConnectionString();
@@ -38,7 +39,7 @@ async function main() {
          VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,$13,$14,$15,$16,$17,$18)
          ON CONFLICT (id) DO NOTHING`,
         [
-          u.id, u.name, u.phone, u.email, u.role, u.verificationStatus, u.verifiedPhone, u.verifiedId,
+          u.id, u.name, normalizePhone(u.phone) ?? u.phone, u.email, u.role, u.verificationStatus, u.verifiedPhone, u.verifiedId,
           u.avatar, u.location, u.district, u.farmName ?? null, u.bio ?? null, u.rating, u.reviewCount,
           // Mid-year UTC so the year survives any timezone conversion.
           u.activeListingsCount, u.soldListingsCount, `${u.memberSince}-07-01T00:00:00Z`

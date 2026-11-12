@@ -141,7 +141,7 @@ CREATE TABLE IF NOT EXISTS users (
   id VARCHAR(64) PRIMARY KEY DEFAULT gen_random_uuid()::text,
   name VARCHAR(255) NOT NULL,
   phone VARCHAR(50) NOT NULL UNIQUE,
-  email VARCHAR(255) NOT NULL UNIQUE,
+  email VARCHAR(255) UNIQUE, -- optional: phone (E.164) is the login identifier
   password_hash TEXT,
   role user_role NOT NULL DEFAULT 'seller',
   verification_status verification_status NOT NULL DEFAULT 'unverified',
@@ -552,3 +552,34 @@ COMMENT ON TABLE cattle_listings IS 'Live cattle listings with verified biometri
 COMMENT ON TABLE ai_weight_estimations IS 'Gemini Vision & Barymetric body-length weight calculations for cattle valuation';
 COMMENT ON TABLE district_price_indices IS 'Weekly liveweight price benchmark across 12 key East African cattle districts';
 COMMENT ON TABLE escrow_transactions IS 'Guaranteed mobile money & bank transfer escrow protection for cattle trade transactions';
+
+-- ==============================================================================
+-- AUTHENTICATION (phone OTP) — mirrors migrations/001_phone_otp_auth.sql
+-- ==============================================================================
+
+CREATE TABLE IF NOT EXISTS otp_codes (
+  id VARCHAR(64) PRIMARY KEY DEFAULT gen_random_uuid()::text,
+  phone VARCHAR(20) NOT NULL,
+  code_hash TEXT NOT NULL,
+  attempts INTEGER NOT NULL DEFAULT 0,
+  expires_at TIMESTAMPTZ NOT NULL,
+  consumed_at TIMESTAMPTZ,
+  request_ip VARCHAR(64),
+  created_at TIMESTAMPTZ NOT NULL DEFAULT CURRENT_TIMESTAMP
+);
+
+CREATE INDEX IF NOT EXISTS idx_otp_codes_phone_created ON otp_codes(phone, created_at DESC);
+
+CREATE TABLE IF NOT EXISTS user_sessions (
+  id VARCHAR(64) PRIMARY KEY DEFAULT gen_random_uuid()::text,
+  user_id VARCHAR(64) NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+  token_hash TEXT NOT NULL UNIQUE,
+  user_agent TEXT,
+  ip VARCHAR(64),
+  expires_at TIMESTAMPTZ NOT NULL,
+  last_seen_at TIMESTAMPTZ NOT NULL DEFAULT CURRENT_TIMESTAMP,
+  created_at TIMESTAMPTZ NOT NULL DEFAULT CURRENT_TIMESTAMP
+);
+
+CREATE INDEX IF NOT EXISTS idx_user_sessions_user ON user_sessions(user_id);
+CREATE INDEX IF NOT EXISTS idx_user_sessions_expires ON user_sessions(expires_at);

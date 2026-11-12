@@ -20,6 +20,64 @@ import { SellerDashboard } from './components/SellerDashboard';
 import { AdminDashboard } from './components/AdminDashboard';
 import { AiWeightEstimator } from './components/AiWeightEstimator';
 import { MarketIntelligence } from './components/MarketIntelligence';
+import { LoginModal } from './components/LoginModal';
+import type { UserRole } from './types';
+
+/**
+ * Gate for pages that need a signed-in account with a given role. In offline
+ * demo mode the mock role switcher decides instead.
+ */
+const RequireRole: React.FC<{ roles: UserRole[]; children: React.ReactNode }> = ({ roles, children }) => {
+  const { dataSource, authUser, currentRole, openLoginModal, setRole, setActiveTab } = useMarketplace();
+  const live = dataSource === 'database';
+  const effectiveRole = live ? authUser?.role : currentRole;
+
+  if (dataSource === 'loading') return null;
+  if (effectiveRole && roles.includes(effectiveRole)) return <>{children}</>;
+
+  const wantsSelling = roles.includes('seller');
+  const signedOut = live && !authUser;
+  return (
+    <div className="max-w-md mx-auto my-16 px-4 text-center space-y-4">
+      <div className="w-14 h-14 rounded-2xl bg-emerald-50 border border-emerald-200 flex items-center justify-center text-2xl mx-auto">
+        {wantsSelling ? '🐂' : '🔒'}
+      </div>
+      <h2 className="text-lg font-semibold text-stone-900">
+        {signedOut ? 'Sign in to continue' : wantsSelling ? 'Start selling on the marketplace' : 'Moderators only'}
+      </h2>
+      <p className="text-sm text-stone-500">
+        {signedOut
+          ? 'Sign in with your phone number. It only takes a minute.'
+          : wantsSelling
+            ? 'Switch your account to selling to post cattle and manage your listings.'
+            : 'This area is only available to marketplace moderators.'}
+      </p>
+      <div className="flex justify-center gap-2">
+        {signedOut ? (
+          <button
+            onClick={() => openLoginModal(wantsSelling ? 'Sign in to start selling your cattle.' : undefined)}
+            className="bg-emerald-800 hover:bg-emerald-700 text-white text-sm font-semibold px-4 py-2 rounded-xl"
+          >
+            Sign in
+          </button>
+        ) : wantsSelling ? (
+          <button
+            onClick={() => setRole('seller')}
+            className="bg-emerald-800 hover:bg-emerald-700 text-white text-sm font-semibold px-4 py-2 rounded-xl"
+          >
+            Start selling
+          </button>
+        ) : null}
+        <button
+          onClick={() => setActiveTab('browse')}
+          className="bg-stone-100 hover:bg-stone-200 text-stone-800 text-sm font-medium px-4 py-2 rounded-xl border border-stone-200"
+        >
+          Back to listings
+        </button>
+      </div>
+    </div>
+  );
+};
 import {
   Search,
   SlidersHorizontal,
@@ -331,13 +389,13 @@ const MarketplaceContent: React.FC = () => {
         )}
 
         {/* VIEW 2: SELL CATTLE WIZARD */}
-        {activeTab === 'sell' && <SellCattleWizard />}
+        {activeTab === 'sell' && <RequireRole roles={['seller', 'admin']}><SellCattleWizard /></RequireRole>}
 
         {/* VIEW 3: SELLER DASHBOARD */}
-        {activeTab === 'dashboard' && <SellerDashboard />}
+        {activeTab === 'dashboard' && <RequireRole roles={['seller', 'admin']}><SellerDashboard /></RequireRole>}
 
         {/* VIEW 4: ADMIN SUPERVISOR */}
-        {activeTab === 'admin' && <AdminDashboard />}
+        {activeTab === 'admin' && <RequireRole roles={['admin']}><AdminDashboard /></RequireRole>}
 
         {/* VIEW 5: FAVORITES / WATCHLIST */}
         {activeTab === 'favorites' && (
@@ -476,6 +534,7 @@ const MarketplaceContent: React.FC = () => {
       <ChatModal />
       <ReviewModal />
       <ReportModal />
+      <LoginModal />
       <SellerProfileModal />
       <SavedSearchesModal />
       <BreedDirectoryModal />

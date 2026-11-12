@@ -10,6 +10,7 @@
     "preview": "vite preview",
     "clean": "rm -rf dist server.js",
     "lint": "tsc --noEmit",
+    "db:migrate": "tsx scripts/migrate.ts",
     "db:seed-dev": "tsx scripts/seed-dev-data.ts"
   },
   "dependencies": {

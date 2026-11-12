@@ -2,6 +2,7 @@ import React, { createContext, useContext, useState, useEffect, useRef, useCallb
 import confetti from 'canvas-confetti';
 import { listingsApi, type ListingCounter } from '../api/listingsApi';
 import { reportsApi } from '../api/reportsApi';
+import { authApi } from '../api/authApi';
 import {
   CattleListing,
   CattleType,
@@ -121,6 +122,20 @@ interface MarketplaceContextType {
   dataSource: 'loading' | 'database' | 'offline';
   reloadData: () => Promise<void>;
 
+  // Authentication (phone OTP). In offline demo mode there is no sign-in and
+  // the role switcher uses the mock users instead.
+  authUser: User | null;
+  /** True when the user may act: signed in, or running in offline demo mode. */
+  canAct: boolean;
+  isLoginModalOpen: boolean;
+  loginReason: string | null;
+  openLoginModal: (reason?: string) => void;
+  closeLoginModal: () => void;
+  completeSignIn: (user: User) => void;
+  signOut: () => Promise<void>;
+  /** Roles the current account may view the app as. */
+  availableRoles: UserRole[];
+
   // Saved Searches & Notifications
   saveCurrentSearch: (customTitle?: string) => void;
   deleteSavedSearch: (id: string) => void;
@@ -148,6 +163,26 @@ const initialFilters: FilterState = {
 
 const MarketplaceContext = createContext<MarketplaceContextType | undefined>(undefined);
 
+/** Placeholder identity for signed-out visitors (never sent to the server). */
+const GUEST_USER: User = {
+  id: 'guest',
+  name: 'Guest',
+  phone: '',
+  email: '',
+  role: 'buyer',
+  verificationStatus: 'unverified',
+  verifiedPhone: false,
+  verifiedId: false,
+  avatar: '',
+  location: '',
+  district: '',
+  memberSince: String(new Date().getFullYear()),
+  activeListingsCount: 0,
+  soldListingsCount: 0,
+  rating: 0,
+  reviewCount: 0
+};
+
 export const MarketplaceProvider: React.FC<{ children: React.ReactNode }> = ({ children }) => {
   // Navigation & active view states
   const [activeTab, setActiveTab] = useState<'home' | 'browse' | 'sell' | 'saved' | 'favorites' | 'messages' | 'dashboard' | 'admin' | 'breeds' | 'ai-estimator' | 'market-intelligence'>('browse');
@@ -167,6 +202,11 @@ export const MarketplaceProvider: React.FC<{ children: React.ReactNode }> = ({ c
 
   // User & Settings
   const [currentRole, setRoleState] = useState<UserRole>('buyer');
+  const [authUser, setAuthUser] = useState<User | null>(null);
+  const [isLoginModalOpen, setIsLoginModalOpen] = useState(false);
+  const [loginReason, setLoginReason] = useState<string | null>(null);
+  // Role the user was trying to switch to when we asked them to sign in.
+  const pendingRoleRef = useRef<UserRole | null>(null);
   const [currency, setCurrency] = useState<'UGX' | 'USD'>('UGX');
   const [viewMode, setViewMode] = useState<'grid' | 'list'>('grid');
   const [isFilterSidebarOpen, setIsFilterSidebarOpen] = useState(false);
@@ -191,9 +231,8 @@ export const MarketplaceProvider: React.FC<{ children: React.ReactNode }> = ({ c
 
   const reloadData = useCallback(async () => {
     try {
-      const [listingData, reportData] = await Promise.all([listingsApi.list(), reportsApi.list()]);
+      const listingData = await listingsApi.list();
       setListings(listingData);
-      setReports(reportData);
       setDataSource('database');
     } catch (err) {
       console.warn('Marketplace API unavailable; using bundled mock data (changes will not be saved).', err);
@@ -203,12 +242,35 @@ export const MarketplaceProvider: React.FC<{ children: React.ReactNode }> = ({ c
         setReports(MOCK_REPORTS);
         setDataSource('offline');
       }
+      return;
+    }
+
+    try {
+      const { user } = await authApi.me();
+      setAuthUser(user);
+      if (user) setRoleState(user.role);
+    } catch (err) {
+      console.warn('Could not load session.', err);
     }
   }, []);
 
   useEffect(() => {
     reloadData();
   }, [reloadData]);
+
+  // Reports are moderator-only on the server, so only admins load them.
+  useEffect(() => {
+    if (dataSource !== 'database') return;
+    if (authUser?.role !== 'admin') {
+      setReports([]);
+      return;
+    }
+    let cancelled = false;
+    reportsApi.list()
+      .then(data => { if (!cancelled) setReports(data); })
+      .catch(err => console.error('Could not load reports', err));
+    return () => { cancelled = true; };
+  }, [dataSource, authUser?.id, authUser?.role]);
 
   const replaceListing = (updated: CattleListing) => {
     setListings(prev => prev.map(c => (c.id === updated.id ? updated : c)));
@@ -361,15 +423,49 @@ export const MarketplaceProvider: React.FC<{ children: React.ReactNode }> = ({ c
     });
   }, [listings, filters]);
 
-  // Get active user based on role
-  const currentUser = currentRole === 'admin' 
-    ? MOCK_USERS.adminUser 
-    : currentRole === 'seller' 
-      ? MOCK_USERS.seller1 
-      : MOCK_USERS.buyerCurrent;
+  const isLive = dataSource === 'database';
 
-  const setRole = (role: UserRole) => {
+  // Live: the signed-in account (or a guest placeholder). Offline demo: mock user per role.
+  const currentUser: User = isLive
+    ? authUser ?? GUEST_USER
+    : currentRole === 'admin'
+      ? MOCK_USERS.adminUser
+      : currentRole === 'seller'
+        ? MOCK_USERS.seller1
+        : MOCK_USERS.buyerCurrent;
+
+  const canAct = !isLive || !!authUser;
+
+  // Admins may view as anyone; buyers can switch to seller (which upgrades the account).
+  const availableRoles: UserRole[] = !isLive
+    ? ['buyer', 'seller', 'admin']
+    : !authUser
+      ? []
+      : authUser.role === 'admin'
+        ? ['buyer', 'seller', 'admin']
+        : ['buyer', 'seller'];
+
+  const openLoginModal = (reason?: string) => {
+    setLoginReason(reason ?? null);
+    setIsLoginModalOpen(true);
+  };
+
+  const closeLoginModal = () => {
+    setIsLoginModalOpen(false);
+    setLoginReason(null);
+    pendingRoleRef.current = null;
+  };
+
+  /** Returns true if the user may act; otherwise asks them to sign in. */
+  const ensureSignedIn = (reason = 'Sign in with your phone number to continue.'): boolean => {
+    if (dataSourceRef.current !== 'database' || authUser) return true;
+    openLoginModal(reason);
+    return false;
+  };
+
+  const applyRole = (role: UserRole, navigate = true) => {
     setRoleState(role);
+    if (!navigate) return;
     if (role === 'admin') {
       setActiveTab('admin');
     } else if (role === 'seller') {
@@ -377,6 +473,67 @@ export const MarketplaceProvider: React.FC<{ children: React.ReactNode }> = ({ c
     } else {
       setActiveTab('browse');
     }
+  };
+
+  const upgradeToSeller = async (): Promise<boolean> => {
+    if (!window.confirm('Start selling? This turns your account into a seller account so you can post cattle.')) {
+      return false;
+    }
+    try {
+      const { user } = await authApi.becomeSeller();
+      setAuthUser(user);
+      applyRole('seller', false);
+      return true;
+    } catch (err: any) {
+      alert(`Could not switch your account to selling: ${err?.message || 'Unknown error'}`);
+      return false;
+    }
+  };
+
+  const setRole = (role: UserRole) => {
+    if (dataSourceRef.current === 'database') {
+      if (!authUser) {
+        pendingRoleRef.current = role;
+        openLoginModal(role === 'seller' ? 'Sign in to start selling your cattle.' : 'Sign in to continue.');
+        return;
+      }
+      if (role === 'admin' && authUser.role !== 'admin') {
+        alert('Your account does not have moderator access.');
+        return;
+      }
+      if (role === 'seller' && authUser.role === 'buyer') {
+        void upgradeToSeller();
+        return;
+      }
+    }
+    applyRole(role);
+  };
+
+  const completeSignIn = (user: User) => {
+    const pending = pendingRoleRef.current;
+    setAuthUser(user);
+    setIsLoginModalOpen(false);
+    setLoginReason(null);
+    pendingRoleRef.current = null;
+
+    if (pending === 'seller' && user.role === 'buyer') {
+      void upgradeToSeller();
+    } else if (pending && (pending !== 'admin' || user.role === 'admin')) {
+      applyRole(pending, false);
+    } else {
+      applyRole(user.role, false);
+    }
+  };
+
+  const signOut = async () => {
+    try {
+      await authApi.logout();
+    } catch (err) {
+      console.warn('Logout request failed', err);
+    }
+    setAuthUser(null);
+    setReports([]);
+    applyRole('buyer');
   };
 
   const openCattleDetail = (id: string) => {
@@ -413,6 +570,7 @@ export const MarketplaceProvider: React.FC<{ children: React.ReactNode }> = ({ c
   };
 
   const openReviewModal = (sellerId: string, cattleId: string, cattleTitle: string) => {
+    if (!ensureSignedIn('Sign in to leave a review.')) return;
     setReviewTarget({ sellerId, cattleId, cattleTitle });
     setIsReviewModalOpen(true);
   };
@@ -423,6 +581,7 @@ export const MarketplaceProvider: React.FC<{ children: React.ReactNode }> = ({ c
   };
 
   const openReportModal = (target: { sellerId: string; sellerName: string; cattleId?: string; cattleTitle?: string }) => {
+    if (!ensureSignedIn('Sign in to report a listing.')) return;
     setReportTarget(target);
     setIsReportModalOpen(true);
   };
@@ -447,6 +606,7 @@ export const MarketplaceProvider: React.FC<{ children: React.ReactNode }> = ({ c
   };
 
   const toggleFavorite = (cattleId: string) => {
+    if (!ensureSignedIn('Sign in to save cattle to your favourites.')) return;
     // Side effects stay outside the state updater (StrictMode runs updaters twice).
     const exists = favorites.includes(cattleId);
     const delta = exists ? -1 : 1;
@@ -477,6 +637,7 @@ export const MarketplaceProvider: React.FC<{ children: React.ReactNode }> = ({ c
   };
 
   const startConversationWithSeller = (cattleId: string): string => {
+    if (!ensureSignedIn('Sign in to message the seller.')) return '';
     const cattle = listings.find(c => c.id === cattleId);
     if (!cattle) return '';
 
@@ -564,6 +725,7 @@ export const MarketplaceProvider: React.FC<{ children: React.ReactNode }> = ({ c
   };
 
   const sendMessage = (conversationId: string, text: string) => {
+    if (!ensureSignedIn('Sign in to send messages.')) return;
     const newMessage: Message = {
       id: `msg-${Date.now()}`,
       conversationId,
@@ -630,6 +792,7 @@ export const MarketplaceProvider: React.FC<{ children: React.ReactNode }> = ({ c
   };
 
   const makeOffer = (conversationId: string, amount: number) => {
+    if (!ensureSignedIn('Sign in to make an offer.')) return;
     const offerMessage: Message = {
       id: `msg-${Date.now()}`,
       conversationId,
@@ -882,6 +1045,7 @@ export const MarketplaceProvider: React.FC<{ children: React.ReactNode }> = ({ c
   };
 
   const createListing = (listingData: Omit<CattleListing, 'id' | 'createdAt' | 'updatedAt' | 'views' | 'favoritesCount' | 'inquiriesCount' | 'seller' | 'sellerId'>): string => {
+    if (!ensureSignedIn('Sign in to publish your listing.')) return '';
     // Id is generated client-side so callers get it synchronously; the server accepts it.
     const newId = newClientId('cat');
     const newListing: CattleListing = {
@@ -1029,6 +1193,7 @@ export const MarketplaceProvider: React.FC<{ children: React.ReactNode }> = ({ c
   };
 
   const saveCurrentSearch = (customTitle?: string) => {
+    if (!ensureSignedIn('Sign in to save searches and get alerts.')) return;
     const activeBreed = filters.breed ? filters.breed : '';
     const activeType = filters.type ? filters.type : '';
     const title = customTitle || `${activeBreed || 'All Breeds'} ${activeType || 'Cattle'}${filters.district ? ` in ${filters.district}` : ''}`;
@@ -1156,6 +1321,15 @@ export const MarketplaceProvider: React.FC<{ children: React.ReactNode }> = ({ c
         removeListingForReport,
         dataSource,
         reloadData,
+        authUser,
+        canAct,
+        isLoginModalOpen,
+        loginReason,
+        openLoginModal,
+        closeLoginModal,
+        completeSignIn,
+        signOut,
+        availableRoles,
         saveCurrentSearch,
         deleteSavedSearch,
         toggleSavedSearchAlerts,

@@ -1,5 +1,7 @@
 import React, { useState } from 'react';
 import {
+  LogIn,
+  LogOut,
   Search,
   SlidersHorizontal,
   PlusCircle,
@@ -44,8 +46,16 @@ export const Header: React.FC = () => {
     openChat,
     openCattleDetail,
     filters,
-    setFilters
+    setFilters,
+    dataSource,
+    authUser,
+    availableRoles,
+    openLoginModal,
+    signOut
   } = useMarketplace();
+
+  const isSignedOut = dataSource === 'database' && !authUser;
+  const initials = currentUser.name.split(/\s+/).map(w => w[0]).join('').slice(0, 2).toUpperCase();
 
   const [isNotifOpen, setIsNotifOpen] = useState(false);
   const [isUserMenuOpen, setIsUserMenuOpen] = useState(false);
@@ -321,15 +331,30 @@ export const Header: React.FC = () => {
 
           {/* Role Switcher & User Profile Menu */}
           <div className="relative border-l border-stone-200 pl-1.5 sm:pl-2">
+            {isSignedOut ? (
+              <button
+                onClick={() => openLoginModal()}
+                className="flex items-center gap-1.5 bg-stone-900 hover:bg-stone-800 text-white rounded-xl px-3 py-2 text-xs font-semibold transition"
+              >
+                <LogIn className="w-4 h-4" />
+                <span>Sign in</span>
+              </button>
+            ) : (
             <button
               onClick={() => setIsUserMenuOpen(!isUserMenuOpen)}
               className="flex items-center space-x-1.5 sm:space-x-2 bg-stone-100 hover:bg-stone-200/80 border border-stone-200 rounded-xl px-2 sm:px-2.5 py-1.5 transition"
             >
-              <img
-                src={currentUser.avatar}
-                alt={currentUser.name}
-                className="w-6 h-6 rounded-full object-cover border border-emerald-600/40 flex-shrink-0"
-              />
+              {currentUser.avatar ? (
+                <img
+                  src={currentUser.avatar}
+                  alt={currentUser.name}
+                  className="w-6 h-6 rounded-full object-cover border border-emerald-600/40 flex-shrink-0"
+                />
+              ) : (
+                <span className="w-6 h-6 rounded-full bg-emerald-800 text-white text-[10px] font-bold flex items-center justify-center flex-shrink-0">
+                  {initials}
+                </span>
+              )}
               <div className="text-left hidden md:block">
                 <span className="text-xs font-bold text-stone-900 block leading-tight truncate max-w-[80px]">
                   {currentUser.name.split(' ')[0]}
@@ -340,66 +365,60 @@ export const Header: React.FC = () => {
               </div>
               <ChevronDown className="w-3.5 h-3.5 text-stone-500" />
             </button>
+            )}
 
             {/* User & Role Dropdown */}
             {isUserMenuOpen && (
               <div className="fixed sm:absolute right-3 sm:right-0 top-14 sm:top-auto sm:mt-2 w-[calc(100vw-2rem)] sm:w-64 max-w-xs bg-white border border-stone-200 rounded-2xl shadow-xl p-3 z-50 animate-in fade-in">
                 <div className="pb-3 border-b border-stone-100">
                   <p className="text-sm font-bold text-stone-900">{currentUser.name}</p>
-                  <p className="text-xs text-stone-500">{currentUser.email}</p>
-                  <div className="mt-1.5 flex items-center gap-1.5 text-xs text-emerald-700 font-medium">
-                    <CheckCircle className="w-3.5 h-3.5 text-emerald-600" />
-                    <span>Verified Pastoralist</span>
-                  </div>
+                  <p className="text-xs text-stone-500">{currentUser.email || currentUser.phone}</p>
+                  {currentUser.verificationStatus === 'verified' ? (
+                    <div className="mt-1.5 flex items-center gap-1.5 text-xs text-emerald-700 font-medium">
+                      <CheckCircle className="w-3.5 h-3.5 text-emerald-600" />
+                      <span>Verified Pastoralist</span>
+                    </div>
+                  ) : currentUser.verifiedPhone ? (
+                    <div className="mt-1.5 flex items-center gap-1.5 text-xs text-stone-600 font-medium">
+                      <CheckCircle className="w-3.5 h-3.5 text-stone-400" />
+                      <span>Phone verified</span>
+                    </div>
+                  ) : null}
                 </div>
 
                 {/* Role Switcher Section */}
-                <div className="py-2.5">
-                  <p className="text-[11px] font-semibold uppercase tracking-wider text-stone-400 mb-1.5 px-1">
-                    Select Account View
-                  </p>
-                  <div className="grid grid-cols-3 gap-1 bg-stone-100 p-1 rounded-xl text-xs">
-                    <button
-                      onClick={() => {
-                        setRole('buyer');
-                        setIsUserMenuOpen(false);
-                      }}
-                      className={`py-1.5 font-semibold rounded-lg transition ${
-                        currentRole === 'buyer'
-                          ? 'bg-white text-stone-900 shadow-xs'
-                          : 'text-stone-600 hover:text-stone-900'
-                      }`}
+                {availableRoles.length > 1 && (
+                  <div className="py-2.5">
+                    <p className="text-[11px] font-semibold uppercase tracking-wider text-stone-400 mb-1.5 px-1">
+                      {dataSource === 'offline' ? 'Demo: Select Account View' : 'Select Account View'}
+                    </p>
+                    <div
+                      className="grid gap-1 bg-stone-100 p-1 rounded-xl text-xs"
+                      style={{ gridTemplateColumns: `repeat(${availableRoles.length}, minmax(0, 1fr))` }}
                     >
-                      Buyer
-                    </button>
-                    <button
-                      onClick={() => {
-                        setRole('seller');
-                        setIsUserMenuOpen(false);
-                      }}
-                      className={`py-1.5 font-semibold rounded-lg transition ${
-                        currentRole === 'seller'
-                          ? 'bg-emerald-800 text-white shadow-xs'
-                          : 'text-stone-600 hover:text-stone-900'
-                      }`}
-                    >
-                      Seller
-                    </button>
-                    <button
-                      onClick={() => {
-                        setRole('admin');
-                        setIsUserMenuOpen(false);
-                      }}
-                      className={`py-1.5 font-semibold rounded-lg transition ${
-                        currentRole === 'admin'
-                          ? 'bg-stone-900 text-white shadow-xs'
-                          : 'text-stone-600 hover:text-stone-900'
-                      }`}
-                    >
-                      Admin
-                    </button>
+                      {availableRoles.map(role => (
+                        <button
+                          key={role}
+                          onClick={() => {
+                            setRole(role);
+                            setIsUserMenuOpen(false);
+                          }}
+                          className={`py-1.5 font-semibold rounded-lg transition capitalize ${
+                            currentRole === role
+                              ? role === 'buyer'
+                                ? 'bg-white text-stone-900 shadow-xs'
+                                : role === 'seller'
+                                  ? 'bg-emerald-800 text-white shadow-xs'
+                                  : 'bg-stone-900 text-white shadow-xs'
+                              : 'text-stone-600 hover:text-stone-900'
+                          }`}
+                        >
+                          {role}
+                        </button>
+                      ))}
+                    </div>
                   </div>
-                </div>
+                )}
 
                 <div className="pt-2 border-t border-stone-100 space-y-1 text-xs font-medium">
                   {currentRole === 'seller' && (
@@ -442,6 +461,18 @@ export const Header: React.FC = () => {
                   >
                     Trading & Escrow Rules
                   </button>
+                  {authUser && (
+                    <button
+                      onClick={() => {
+                        setIsUserMenuOpen(false);
+                        void signOut();
+                      }}
+                      className="w-full text-left px-3 py-2 text-rose-700 hover:bg-rose-50 rounded-xl transition flex items-center gap-2"
+                    >
+                      <LogOut className="w-3.5 h-3.5" />
+                      Sign out
+                    </button>
+                  )}
                 </div>
               </div>
             )}
