@@ -7,11 +7,11 @@ import {
   deleteListing,
   incrementCounter,
   verifySeller,
-  DbUnavailableError,
   COUNTER_COLUMNS,
   type ListingInput,
   type CounterName
 } from './listingsRepo.ts';
+import { handleDbError as handleError, ID_PATTERN } from './db.ts';
 
 // NOTE: there is no authentication yet, so these routes trust the caller
 // (including `sellerId` on create and the admin-only verify route). Ownership
@@ -25,7 +25,6 @@ const PURPOSES = ['Dairy', 'Beef', 'Breeding', 'Dual Purpose'];
 
 const MAX_PHOTOS = 10;
 const MAX_PHOTO_CHARS = 4_000_000; // ~3 MB image once base64-encoded
-const ID_PATTERN = /^[A-Za-z0-9_-]{1,64}$/;
 
 type FieldRule =
   | { kind: 'string'; max: number; nullable?: boolean }
@@ -139,23 +138,6 @@ function validateListing(body: any, mode: 'create' | 'update'): { value: Listing
   }
 
   return { value: value as ListingInput, errors };
-}
-
-/** Translate DB / infrastructure errors into HTTP responses. */
-function handleError(res: express.Response, err: any, action: string) {
-  if (err instanceof DbUnavailableError) {
-    return res.status(503).json({ error: 'Database is not configured.' });
-  }
-  switch (err?.code) {
-    case '23503': return res.status(400).json({ error: 'Referenced seller does not exist.' });
-    case '23505': return res.status(409).json({ error: 'A listing with this id already exists.' });
-    case '23514':
-    case '22P02': return res.status(400).json({ error: 'Invalid listing data.' });
-    case 'ECONNREFUSED':
-    case '28P01': return res.status(503).json({ error: 'Database is unavailable.' });
-  }
-  console.error(`Listings API: failed to ${action}:`, err);
-  return res.status(500).json({ error: `Failed to ${action}.` });
 }
 
 export const listingsRouter = express.Router();

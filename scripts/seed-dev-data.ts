@@ -1,5 +1,5 @@
 /**
- * Loads the frontend's mock users and cattle listings into PostgreSQL, keeping
+ * Loads the frontend's mock users, cattle listings and reports into PostgreSQL, keeping
  * their ids (seller1, cat-001, ...) so mock conversations, favourites, reviews
  * and reports that reference them keep working.
  *
@@ -9,7 +9,7 @@
  */
 import 'dotenv/config';
 import pg from 'pg';
-import { MOCK_USERS, MOCK_CATTLE } from '../src/data/mockData.ts';
+import { MOCK_USERS, MOCK_CATTLE, MOCK_REPORTS } from '../src/data/mockData.ts';
 import { getDatabaseConnectionString } from '../src/db/dbServer.ts';
 
 async function main() {
@@ -25,6 +25,7 @@ async function main() {
   let usersInserted = 0;
   let listingsInserted = 0;
   let photosInserted = 0;
+  let reportsInserted = 0;
 
   try {
     await client.query('BEGIN');
@@ -80,8 +81,31 @@ async function main() {
       }
     }
 
+    for (const r of MOCK_REPORTS) {
+      // Some mock reporters aren't in MOCK_USERS; give them a minimal buyer account.
+      const reporter = await client.query(
+        `INSERT INTO users (id, name, phone, email, role, location, district)
+         VALUES ($1, $2, $3, $4, 'buyer', 'Uganda', 'Kampala')
+         ON CONFLICT DO NOTHING`,
+        [r.reporterId, r.reporterName, `seed:${r.reporterId}`, `${r.reporterId}@example.invalid`]
+      );
+      usersInserted += reporter.rowCount ?? 0;
+
+      const res = await client.query(
+        `INSERT INTO reports (id, reporter_id, seller_id, cattle_id, cattle_title, reason, details, status, created_at)
+         VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9)
+         ON CONFLICT (id) DO NOTHING`,
+        [r.id, r.reporterId, r.sellerId, r.cattleId ?? null, r.cattleTitle ?? null,
+         r.reason, r.details, r.status, r.createdAt]
+      );
+      reportsInserted += res.rowCount ?? 0;
+    }
+
     await client.query('COMMIT');
-    console.log(`Seeded ${usersInserted} users, ${listingsInserted} listings, ${photosInserted} photos (existing rows skipped).`);
+    console.log(
+      `Seeded ${usersInserted} users, ${listingsInserted} listings, ${photosInserted} photos, ` +
+      `${reportsInserted} reports (existing rows skipped).`
+    );
   } catch (err) {
     await client.query('ROLLBACK').catch(() => {});
     console.error('Seeding failed; no changes were made:', err);

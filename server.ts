@@ -12,6 +12,7 @@ import {
   getDatabaseConnectionString 
 } from './src/db/dbServer.ts';
 import { listingsRouter } from './src/server/listingsRoutes.ts';
+import { reportsRouter } from './src/server/reportsRoutes.ts';
 
 
 const app = express();
@@ -178,6 +179,7 @@ app.post('/api/db/apply-seed', async (req, res) => {
 
 // Listings & seller CRUD (PostgreSQL-backed)
 app.use('/api', listingsRouter);
+app.use('/api', reportsRouter);
 
 // API 1: AI Cattle Weight, Conformation & Biometric Estimation
 app.post('/api/ai/estimate-weight', async (req, res) => {

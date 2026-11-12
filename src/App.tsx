@@ -67,8 +67,8 @@ const MarketplaceContent: React.FC = () => {
     setIsDbModalOpen,
     resetFilters,
     currency,
-    listingsSource,
-    reloadListings
+    dataSource,
+    reloadData
   } = useMarketplace();
 
   const favoriteListings = (listings || []).filter(l => (favorites || []).includes(l.id));
@@ -264,13 +264,13 @@ const MarketplaceContent: React.FC = () => {
                     </div>
                   </div>
 
-                  {listingsSource === 'offline' && (
+                  {dataSource === 'offline' && (
                     <div className="bg-amber-50 border border-amber-200 text-amber-900 rounded-2xl px-4 py-3 text-xs flex items-center justify-between gap-3">
                       <span>
                         <strong>Offline demo mode:</strong> the listings database is unreachable, so sample data is shown and changes won't be saved.
                       </span>
                       <button
-                        onClick={() => reloadListings()}
+                        onClick={() => reloadData()}
                         className="shrink-0 font-semibold text-amber-800 hover:text-amber-950 underline"
                       >
                         Retry
@@ -279,7 +279,7 @@ const MarketplaceContent: React.FC = () => {
                   )}
 
                   {/* Listings Container */}
-                  {listingsSource === 'loading' ? (
+                  {dataSource === 'loading' ? (
                     <div className="bg-white border border-stone-200 rounded-3xl p-12 text-center shadow-xs">
                       <div className="w-8 h-8 border-2 border-emerald-600 border-t-transparent rounded-full animate-spin mx-auto" />
                       <p className="text-sm text-stone-500 mt-4">Loading livestock listings…</p>

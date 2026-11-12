@@ -164,6 +164,20 @@ export interface Report {
   details: string;
   status: 'pending' | 'resolved' | 'dismissed';
   createdAt: string;
+  actionTaken?: string; // e.g. 'listing_removed', 'dismissed'
+  resolvedBy?: string;
+  resolvedAt?: string;
+}
+
+export interface AdminStats {
+  totalListings: number;
+  activeListings: number;
+  activeDistricts: number;
+  pendingReports: number;
+  totalSellers: number;
+  verifiedSellers: number;
+  pendingVerifications: number;
+  reportsResolvedLast30Days: number;
 }
 
 export interface AppNotification {

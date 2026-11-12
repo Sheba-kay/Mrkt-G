@@ -1,6 +1,7 @@
 import React, { createContext, useContext, useState, useEffect, useRef, useCallback } from 'react';
 import confetti from 'canvas-confetti';
 import { listingsApi, type ListingCounter } from '../api/listingsApi';
+import { reportsApi } from '../api/reportsApi';
 import {
   CattleListing,
   CattleType,
@@ -115,10 +116,10 @@ interface MarketplaceContextType {
   dismissReport: (reportId: string) => void;
   removeListingForReport: (reportId: string) => void;
 
-  // Where listings come from: the PostgreSQL API, or bundled mock data when the
-  // API/database is unreachable (changes are then kept in memory only).
-  listingsSource: 'loading' | 'database' | 'offline';
-  reloadListings: () => Promise<void>;
+  // Where listings & reports come from: the PostgreSQL API, or bundled mock data
+  // when the API/database is unreachable (changes are then kept in memory only).
+  dataSource: 'loading' | 'database' | 'offline';
+  reloadData: () => Promise<void>;
 
   // Saved Searches & Notifications
   saveCurrentSearch: (customTitle?: string) => void;
@@ -172,15 +173,15 @@ export const MarketplaceProvider: React.FC<{ children: React.ReactNode }> = ({ c
 
   // Core Data
   const [listings, setListings] = useState<CattleListing[]>([]);
-  const [listingsSource, setListingsSource] = useState<'loading' | 'database' | 'offline'>('loading');
-  const listingsSourceRef = useRef(listingsSource);
-  listingsSourceRef.current = listingsSource;
+  const [dataSource, setDataSource] = useState<'loading' | 'database' | 'offline'>('loading');
+  const dataSourceRef = useRef(dataSource);
+  dataSourceRef.current = dataSource;
   const [favorites, setFavorites] = useState<string[]>(['cat-001', 'cat-002']);
   const [comparedCattleIds, setComparedCattleIds] = useState<string[]>([]);
   const [savedSearches, setSavedSearches] = useState<SavedSearch[]>(MOCK_SAVED_SEARCHES);
   const [conversations, setConversations] = useState<Conversation[]>(MOCK_CONVERSATIONS);
   const [reviews, setReviews] = useState<Review[]>(MOCK_REVIEWS);
-  const [reports, setReports] = useState<Report[]>(MOCK_REPORTS);
+  const [reports, setReports] = useState<Report[]>([]);
   const [notifications, setNotifications] = useState<AppNotification[]>(MOCK_NOTIFICATIONS);
   const [filters, setFilters] = useState<FilterState>(initialFilters);
 
@@ -188,25 +189,38 @@ export const MarketplaceProvider: React.FC<{ children: React.ReactNode }> = ({ c
   // Listings persistence
   // ---------------------------------------------------------------------------
 
-  const reloadListings = useCallback(async () => {
+  const reloadData = useCallback(async () => {
     try {
-      const data = await listingsApi.list();
-      setListings(data);
-      setListingsSource('database');
+      const [listingData, reportData] = await Promise.all([listingsApi.list(), reportsApi.list()]);
+      setListings(listingData);
+      setReports(reportData);
+      setDataSource('database');
     } catch (err) {
-      console.warn('Listings API unavailable; using bundled mock data (changes will not be saved).', err);
-      setListings(prev => (listingsSourceRef.current === 'database' ? prev : MOCK_CATTLE));
-      if (listingsSourceRef.current !== 'database') setListingsSource('offline');
+      console.warn('Marketplace API unavailable; using bundled mock data (changes will not be saved).', err);
+      // Keep what we have if we were already online; otherwise fall back to mock data.
+      if (dataSourceRef.current !== 'database') {
+        setListings(MOCK_CATTLE);
+        setReports(MOCK_REPORTS);
+        setDataSource('offline');
+      }
     }
   }, []);
 
   useEffect(() => {
-    reloadListings();
-  }, [reloadListings]);
+    reloadData();
+  }, [reloadData]);
 
   const replaceListing = (updated: CattleListing) => {
     setListings(prev => prev.map(c => (c.id === updated.id ? updated : c)));
   };
+
+  const replaceReports = (updated: Report[]) => {
+    const byId = new Map(updated.map(r => [r.id, r]));
+    setReports(prev => prev.map(r => byId.get(r.id) ?? r));
+  };
+
+  const newClientId = (prefix: string) =>
+    `${prefix}-${typeof crypto !== 'undefined' && 'randomUUID' in crypto ? crypto.randomUUID() : Date.now()}`;
 
   /**
    * Run a server write after the local (optimistic) state change. Skipped when
@@ -219,14 +233,14 @@ export const MarketplaceProvider: React.FC<{ children: React.ReactNode }> = ({ c
     onSuccess?: (result: T) => void,
     { silent = false }: { silent?: boolean } = {}
   ) => {
-    if (listingsSourceRef.current !== 'database') return;
+    if (dataSourceRef.current !== 'database') return;
     operation()
       .then(result => onSuccess?.(result))
       .catch(err => {
         console.error(failureMessage, err);
         if (silent) return; // best-effort writes (e.g. counters) don't resync the UI
         alert(`${failureMessage}: ${err?.message || 'Unknown error'}`);
-        reloadListings();
+        reloadData();
       });
   };
 
@@ -836,7 +850,7 @@ export const MarketplaceProvider: React.FC<{ children: React.ReactNode }> = ({ c
 
   const submitReport = (data: { sellerId: string; sellerName: string; cattleId?: string; cattleTitle?: string; reason: string; details: string }) => {
     const newReport: Report = {
-      id: `rep-${Date.now()}`,
+      id: newClientId('rep'),
       reporterId: currentUser.id,
       reporterName: currentUser.name,
       sellerId: data.sellerId,
@@ -850,13 +864,26 @@ export const MarketplaceProvider: React.FC<{ children: React.ReactNode }> = ({ c
     };
 
     setReports(prev => [newReport, ...prev]);
+    persist(
+      () => reportsApi.create({
+        id: newReport.id,
+        reporterId: newReport.reporterId,
+        sellerId: newReport.sellerId,
+        cattleId: newReport.cattleId,
+        cattleTitle: newReport.cattleTitle,
+        reason: newReport.reason,
+        details: newReport.details
+      }),
+      'Your report could not be submitted',
+      saved => replaceReports([saved])
+    );
     closeReportModal();
     alert('Thank you. Your report has been submitted to the marketplace administration board for urgent investigation.');
   };
 
   const createListing = (listingData: Omit<CattleListing, 'id' | 'createdAt' | 'updatedAt' | 'views' | 'favoritesCount' | 'inquiriesCount' | 'seller' | 'sellerId'>): string => {
     // Id is generated client-side so callers get it synchronously; the server accepts it.
-    const newId = `cat-${typeof crypto !== 'undefined' && 'randomUUID' in crypto ? crypto.randomUUID() : Date.now()}`;
+    const newId = newClientId('cat');
     const newListing: CattleListing = {
       ...listingData,
       id: newId,
@@ -942,27 +969,52 @@ export const MarketplaceProvider: React.FC<{ children: React.ReactNode }> = ({ c
     }));
   };
 
+  const closeReportLocally = (reportIds: string[], status: 'resolved' | 'dismissed', actionTaken: string) => {
+    const now = new Date().toISOString();
+    setReports(prev => prev.map(r =>
+      reportIds.includes(r.id) && r.status === 'pending'
+        ? { ...r, status, actionTaken, resolvedBy: currentUser.id, resolvedAt: now }
+        : r
+    ));
+  };
+
   const resolveReport = (reportId: string) => {
-    setReports(prev => prev.map(r => r.id === reportId ? { ...r, status: 'resolved' } : r));
+    closeReportLocally([reportId], 'resolved', 'resolved');
+    persist(() => reportsApi.close(reportId, 'resolve', currentUser.id), 'Could not resolve report', r => replaceReports([r]));
   };
 
   const dismissReport = (reportId: string) => {
-    setReports(prev => prev.map(r => r.id === reportId ? { ...r, status: 'dismissed' } : r));
+    closeReportLocally([reportId], 'dismissed', 'dismissed');
+    persist(() => reportsApi.close(reportId, 'dismiss', currentUser.id), 'Could not dismiss report', r => replaceReports([r]));
   };
 
-  // Moderation action: take down the reported listing (if any), resolve the
-  // report, and notify the seller that their ad was removed.
+  // Moderation action: take down the reported listing (if any), resolve this and
+  // any other pending reports on it, and notify the seller. The server does all
+  // of this in one transaction.
   const removeListingForReport = (reportId: string) => {
     const report = reports.find(r => r.id === reportId);
     if (!report) return;
 
+    const relatedIds = reports
+      .filter(r => r.id === reportId || (report.cattleId && r.cattleId === report.cattleId && r.status === 'pending'))
+      .map(r => r.id);
     if (report.cattleId) {
-      deleteListing(report.cattleId);
+      setListings(prev => prev.filter(c => c.id !== report.cattleId));
     }
-    setReports(prev => prev.map(r => r.id === reportId ? { ...r, status: 'resolved' } : r));
+    closeReportLocally(relatedIds, 'resolved', 'listing_removed');
+
+    if (dataSourceRef.current === 'database') {
+      persist(() => reportsApi.removeListing(reportId, currentUser.id), 'Could not remove listing', result => {
+        replaceReports(result.resolvedReports);
+        setNotifications(prev => [result.notification, ...prev]);
+      });
+      return;
+    }
+
+    // Offline demo mode: notify locally.
     setNotifications(prev => [
       {
-        id: `notif-${Date.now()}`,
+        id: newClientId('notif'),
         userId: report.sellerId,
         title: 'Listing removed by moderators',
         message: report.cattleTitle
@@ -1102,8 +1154,8 @@ export const MarketplaceProvider: React.FC<{ children: React.ReactNode }> = ({ c
         resolveReport,
         dismissReport,
         removeListingForReport,
-        listingsSource,
-        reloadListings,
+        dataSource,
+        reloadData,
         saveCurrentSearch,
         deleteSavedSearch,
         toggleSavedSearchAlerts,

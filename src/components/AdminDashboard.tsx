@@ -1,4 +1,4 @@
-import React, { useState } from 'react';
+import React, { useEffect, useMemo, useState } from 'react';
 import {
   ShieldAlert,
   ShieldCheck,
@@ -17,6 +17,10 @@ import {
 import { useMarketplace } from '../context/MarketplaceContext';
 import { formatCurrency, formatRelativeTime } from '../utils/formatters';
 import { DbSchemaModal } from './DbSchemaModal';
+import { reportsApi } from '../api/reportsApi';
+import type { AdminStats } from '../types';
+
+const THIRTY_DAYS_MS = 30 * 24 * 60 * 60 * 1000;
 
 export const AdminDashboard: React.FC = () => {
   const {
@@ -26,14 +30,49 @@ export const AdminDashboard: React.FC = () => {
     listings,
     deleteListing,
     openCattleDetail,
-    currency
+    currency,
+    dataSource
   } = useMarketplace();
 
   const [activeTab, setActiveTab] = useState<'reports' | 'listings' | 'verifications'>('reports');
   const [isDbModalOpen, setIsDbModalOpen] = useState(false);
 
   const pendingReports = (reports || []).filter(r => r.status === 'pending');
-  const resolvedReports = (reports || []).filter(r => r.status === 'resolved' || r.status === 'dismissed');
+  const resolvedReports = (reports || [])
+    .filter(r => r.status === 'resolved' || r.status === 'dismissed')
+    .sort((a, b) => new Date(b.resolvedAt || b.createdAt).getTime() - new Date(a.resolvedAt || a.createdAt).getTime());
+
+  // Listing & report figures come from live (database-loaded) state so they
+  // update instantly after moderation actions.
+  const activeListings = listings.filter(c => c.status === 'active');
+  const activeDistricts = new Set(activeListings.map(c => c.district)).size;
+  const closedLast30Days = resolvedReports.filter(
+    r => r.resolvedAt && Date.now() - new Date(r.resolvedAt).getTime() <= THIRTY_DAYS_MS
+  ).length;
+
+  // Seller figures need the users table, so they come from the server.
+  const [stats, setStats] = useState<AdminStats | null>(null);
+  const [statsError, setStatsError] = useState(false);
+  useEffect(() => {
+    if (dataSource !== 'database') return;
+    let cancelled = false;
+    reportsApi.adminStats()
+      .then(s => { if (!cancelled) { setStats(s); setStatsError(false); } })
+      .catch(() => { if (!cancelled) setStatsError(true); });
+    return () => { cancelled = true; };
+  }, [dataSource]);
+
+  // Offline fallback: derive seller figures from the sellers seen on listings.
+  const offlineSellers = useMemo(() => {
+    const sellers = new Map(listings.map(c => [c.seller.id, c.seller]));
+    const all = [...sellers.values()];
+    return {
+      verifiedSellers: all.filter(s => s.verificationStatus === 'verified').length,
+      totalSellers: all.length,
+      pendingVerifications: all.filter(s => s.verificationStatus === 'pending').length
+    };
+  }, [listings]);
+  const sellerStats = stats ?? (dataSource === 'offline' ? offlineSellers : null);
 
   return (
     <div className="max-w-7xl mx-auto py-8 px-4 space-y-8 text-stone-200">
@@ -73,7 +112,9 @@ export const AdminDashboard: React.FC = () => {
             <span className="text-amber-400 text-lg">🐂</span>
           </div>
           <div className="text-2xl sm:text-3xl font-black text-white">{listings.length}</div>
-          <span className="text-[11px] text-emerald-400 mt-1 block">Live across 8 districts</span>
+          <span className="text-[11px] text-emerald-400 mt-1 block">
+            {activeListings.length} active across {activeDistricts} district{activeDistricts === 1 ? '' : 's'}
+          </span>
         </div>
 
         <div className="bg-stone-900 border border-stone-800 rounded-2xl p-4 sm:p-5 shadow">
@@ -90,17 +131,23 @@ export const AdminDashboard: React.FC = () => {
             <span className="text-xs font-bold uppercase tracking-wider">Verified Sellers</span>
             <ShieldCheck className="w-4 h-4 text-emerald-400" />
           </div>
-          <div className="text-2xl sm:text-3xl font-black text-emerald-400">128</div>
-          <span className="text-[11px] text-stone-400 mt-1 block">National ID & Kraal verified</span>
+          <div className="text-2xl sm:text-3xl font-black text-emerald-400">
+            {sellerStats ? sellerStats.verifiedSellers : statsError ? '—' : '…'}
+          </div>
+          <span className="text-[11px] text-stone-400 mt-1 block">
+            {sellerStats
+              ? `of ${sellerStats.totalSellers} sellers · ${sellerStats.pendingVerifications} pending review`
+              : statsError ? 'Could not load seller figures' : 'Loading…'}
+          </span>
         </div>
 
         <div className="bg-stone-900 border border-stone-800 rounded-2xl p-4 sm:p-5 shadow">
           <div className="flex items-center justify-between text-stone-400 mb-2">
-            <span className="text-xs font-bold uppercase tracking-wider">Platform Health</span>
+            <span className="text-xs font-bold uppercase tracking-wider">Reports Closed</span>
             <Activity className="w-4 h-4 text-cyan-400" />
           </div>
-          <div className="text-2xl sm:text-3xl font-black text-cyan-400">99.8%</div>
-          <span className="text-[11px] text-stone-400 mt-1 block">Escrow & compliance score</span>
+          <div className="text-2xl sm:text-3xl font-black text-cyan-400">{closedLast30Days}</div>
+          <span className="text-[11px] text-stone-400 mt-1 block">Resolved or dismissed in the last 30 days</span>
         </div>
       </div>
 
@@ -191,6 +238,36 @@ export const AdminDashboard: React.FC = () => {
                   </div>
                 </div>
               ))
+            )}
+
+            {resolvedReports.length > 0 && (
+              <div className="pt-4 space-y-2">
+                <h3 className="text-xs font-bold uppercase tracking-wider text-stone-500">Recently closed</h3>
+                {resolvedReports.slice(0, 10).map(rep => (
+                  <div
+                    key={rep.id}
+                    className="p-3 rounded-xl bg-stone-950/60 border border-stone-800 flex flex-col sm:flex-row sm:items-center justify-between gap-2 text-xs"
+                  >
+                    <div className="flex items-center gap-2 min-w-0">
+                      <span
+                        className={`shrink-0 font-bold px-2 py-0.5 rounded text-[10px] border ${
+                          rep.status === 'dismissed'
+                            ? 'bg-stone-800 text-stone-300 border-stone-700'
+                            : 'bg-emerald-950 text-emerald-300 border-emerald-800'
+                        }`}
+                      >
+                        {rep.actionTaken === 'listing_removed' ? 'Listing removed' : rep.status === 'dismissed' ? 'Dismissed' : 'Resolved'}
+                      </span>
+                      <span className="text-stone-300 truncate">
+                        {rep.reason} — {rep.sellerName}{rep.cattleTitle ? ` (${rep.cattleTitle})` : ''}
+                      </span>
+                    </div>
+                    <span className="text-stone-500 text-[11px] shrink-0">
+                      {formatRelativeTime(rep.resolvedAt || rep.createdAt)}
+                    </span>
+                  </div>
+                ))}
+              </div>
             )}
           </div>
         )}

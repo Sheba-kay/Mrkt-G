@@ -1,16 +1,12 @@
 import type pg from 'pg';
-import { getPool } from '../db/dbServer.ts';
 import type { CattleListing, User } from '../types.ts';
+import { pool, toNum, toOptNum, toOptStr, toIso } from './db.ts';
+
+export { DbUnavailableError } from './db.ts';
 
 // ==============================================================================
 // Row <-> domain mapping
 // ==============================================================================
-
-// Postgres returns NUMERIC and BIGINT as strings; convert them back to numbers.
-const toNum = (v: unknown): number => (v === null || v === undefined ? 0 : Number(v));
-const toOptNum = (v: unknown): number | undefined => (v === null || v === undefined ? undefined : Number(v));
-const toOptStr = (v: unknown): string | undefined => (v === null || v === undefined ? undefined : String(v));
-const toIso = (v: unknown): string => (v instanceof Date ? v.toISOString() : new Date(String(v)).toISOString());
 
 export function mapUser(u: any): User {
   return {
@@ -129,18 +125,6 @@ export type CounterName = keyof typeof COUNTER_COLUMNS;
 // ==============================================================================
 // Queries
 // ==============================================================================
-
-export class DbUnavailableError extends Error {
-  constructor() {
-    super('Database is not configured.');
-  }
-}
-
-function pool(): pg.Pool {
-  const p = getPool();
-  if (!p) throw new DbUnavailableError();
-  return p;
-}
 
 export async function listListings(): Promise<CattleListing[]> {
   const { rows } = await pool().query(`${LISTING_SELECT} ORDER BY l.created_at DESC`);
