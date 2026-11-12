@@ -1,0 +1,6 @@
+{
+  "name": "Cattle Marketplace",
+  "description": "A comprehensive livestock trading platform for buyers and sellers featuring structured cattle listings, search & filters, multi-animal comparison, direct negotiation chat, seller verification, and dashboards.",
+  "requestFramePermissions": [],
+  "majorCapabilities": ["MAJOR_CAPABILITY_SERVER_SIDE_GEMINI_API"]
+}
