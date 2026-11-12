@@ -47,7 +47,7 @@ const RequireRole: React.FC<{ roles: UserRole[]; children: React.ReactNode }> = 
       </h2>
       <p className="text-sm text-stone-500">
         {signedOut
-          ? 'Sign in with your phone number. It only takes a minute.'
+          ? 'Sign in with your email address. It only takes a minute.'
           : wantsSelling
             ? 'Switch your account to selling to post cattle and manage your listings.'
             : 'This area is only available to marketplace moderators.'}

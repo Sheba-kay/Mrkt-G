@@ -16,6 +16,8 @@ export interface User {
   role: UserRole;
   verificationStatus: VerificationStatus;
   verifiedPhone: boolean;
+  /** Signed in with an emailed code at least once. */
+  verifiedEmail?: boolean;
   verifiedId: boolean;
   avatar: string;
   location: string;

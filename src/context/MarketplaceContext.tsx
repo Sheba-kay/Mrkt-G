@@ -457,7 +457,7 @@ export const MarketplaceProvider: React.FC<{ children: React.ReactNode }> = ({ c
   };
 
   /** Returns true if the user may act; otherwise asks them to sign in. */
-  const ensureSignedIn = (reason = 'Sign in with your phone number to continue.'): boolean => {
+  const ensureSignedIn = (reason = 'Sign in with your email address to continue.'): boolean => {
     if (dataSourceRef.current !== 'database' || authUser) return true;
     openLoginModal(reason);
     return false;

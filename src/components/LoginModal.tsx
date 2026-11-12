@@ -1,11 +1,11 @@
 import React, { useEffect, useRef, useState } from 'react';
-import { X, Smartphone, KeyRound, UserRound, ArrowLeft, Loader2 } from 'lucide-react';
+import { X, Mail, KeyRound, UserRound, ArrowLeft, Loader2 } from 'lucide-react';
 import { useMarketplace } from '../context/MarketplaceContext';
 import { authApi, type SignupProfile } from '../api/authApi';
 import { ApiError } from '../api/listingsApi';
 import { DISTRICTS } from '../data/mockData';
 
-type Step = 'phone' | 'code' | 'profile';
+type Step = 'email' | 'code' | 'profile';
 
 const errorMessage = (err: unknown) =>
   err instanceof ApiError || err instanceof Error ? err.message : 'Something went wrong. Please try again.';
@@ -13,12 +13,12 @@ const errorMessage = (err: unknown) =>
 export const LoginModal: React.FC = () => {
   const { isLoginModalOpen, closeLoginModal, completeSignIn, loginReason } = useMarketplace();
 
-  const [step, setStep] = useState<Step>('phone');
-  const [phoneInput, setPhoneInput] = useState('');
-  const [phone, setPhone] = useState(''); // normalised by the server
+  const [step, setStep] = useState<Step>('email');
+  const [emailInput, setEmailInput] = useState('');
+  const [email, setEmail] = useState(''); // normalised by the server
   const [code, setCode] = useState('');
   const [devCode, setDevCode] = useState<string | null>(null);
-  const [profile, setProfile] = useState<SignupProfile>({ name: '', district: '', role: 'buyer' });
+  const [profile, setProfile] = useState<SignupProfile>({ name: '', phone: '', district: '', role: 'buyer' });
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [resendIn, setResendIn] = useState(0);
@@ -27,7 +27,7 @@ export const LoginModal: React.FC = () => {
   // Reset whenever the modal opens.
   useEffect(() => {
     if (isLoginModalOpen) {
-      setStep('phone');
+      setStep('email');
       setCode('');
       setDevCode(null);
       setError(null);
@@ -48,12 +48,12 @@ export const LoginModal: React.FC = () => {
 
   if (!isLoginModalOpen) return null;
 
-  const sendCode = async (target = phoneInput) => {
+  const sendCode = async (target = emailInput) => {
     setBusy(true);
     setError(null);
     try {
       const res = await authApi.requestOtp(target);
-      setPhone(res.phone);
+      setEmail(res.email);
       setDevCode(res.devCode ?? null);
       setResendIn(res.resendAfterSeconds);
       setCode('');
@@ -74,7 +74,7 @@ export const LoginModal: React.FC = () => {
     setBusy(true);
     setError(null);
     try {
-      const res = await authApi.verifyOtp(phone, code, withProfile);
+      const res = await authApi.verifyOtp(email, code, withProfile);
       if (res.status === 'profile_required') {
         setStep('profile');
       } else {
@@ -92,9 +92,9 @@ export const LoginModal: React.FC = () => {
     }
   };
 
-  const onPhoneSubmit = (e: React.FormEvent) => {
+  const onEmailSubmit = (e: React.FormEvent) => {
     e.preventDefault();
-    if (phoneInput.trim()) void sendCode();
+    if (emailInput.trim()) void sendCode();
   };
 
   const onCodeSubmit = (e: React.FormEvent) => {
@@ -105,13 +105,14 @@ export const LoginModal: React.FC = () => {
   const onProfileSubmit = (e: React.FormEvent) => {
     e.preventDefault();
     if (profile.name.trim().length < 2) return setError('Enter your name.');
+    if (profile.phone.replace(/\D/g, '').length < 9) return setError('Enter your mobile number.');
     if (!profile.district) return setError('Choose your district.');
     void verify({ ...profile, name: profile.name.trim() });
   };
 
   const header = {
-    phone: { icon: <Smartphone className="w-5 h-5" />, title: 'Sign in with your phone', sub: "We'll text you a 6-digit code" },
-    code: { icon: <KeyRound className="w-5 h-5" />, title: 'Enter your code', sub: `Sent to ${phone}` },
+    email: { icon: <Mail className="w-5 h-5" />, title: 'Sign in with your email', sub: "We'll email you a 6-digit code" },
+    code: { icon: <KeyRound className="w-5 h-5" />, title: 'Check your email', sub: `Code sent to ${email}` },
     profile: { icon: <UserRound className="w-5 h-5" />, title: 'Create your account', sub: 'Just a few details to get started' }
   }[step];
 
@@ -145,33 +146,33 @@ export const LoginModal: React.FC = () => {
           </button>
         </div>
 
-        {loginReason && step === 'phone' && (
+        {loginReason && step === 'email' && (
           <p className="mt-4 text-xs text-amber-300 bg-amber-500/10 border border-amber-500/30 rounded-xl px-3 py-2">
             {loginReason}
           </p>
         )}
 
-        {step === 'phone' && (
-          <form onSubmit={onPhoneSubmit} className="mt-4 space-y-4">
+        {step === 'email' && (
+          <form onSubmit={onEmailSubmit} className="mt-4 space-y-4">
             <div>
-              <label htmlFor="login-phone" className="text-xs font-bold text-stone-300 block mb-1.5">Mobile number</label>
+              <label htmlFor="login-email" className="text-xs font-bold text-stone-300 block mb-1.5">Email address</label>
               <input
-                id="login-phone"
-                type="tel"
-                inputMode="tel"
-                autoComplete="tel"
+                id="login-email"
+                type="email"
+                inputMode="email"
+                autoComplete="email"
                 autoFocus
-                placeholder="0772 123456"
-                value={phoneInput}
-                onChange={e => setPhoneInput(e.target.value)}
+                placeholder="you@example.com"
+                value={emailInput}
+                onChange={e => setEmailInput(e.target.value)}
                 className={inputClass}
               />
-              <p className="text-[11px] text-stone-500 mt-1.5">Ugandan MTN or Airtel numbers. Standard SMS rates may apply.</p>
+              <p className="text-[11px] text-stone-500 mt-1.5">No password needed. New here? We'll set up your account.</p>
             </div>
             {error && <p className="text-xs text-rose-400">{error}</p>}
             <button
               type="submit"
-              disabled={busy || !phoneInput.trim()}
+              disabled={busy || !emailInput.trim()}
               className="w-full bg-emerald-600 hover:bg-emerald-500 disabled:opacity-50 text-white font-bold py-2.5 rounded-xl text-sm flex items-center justify-center gap-2"
             >
               {busy && <Loader2 className="w-4 h-4 animate-spin" />}
@@ -184,7 +185,7 @@ export const LoginModal: React.FC = () => {
           <form onSubmit={onCodeSubmit} className="mt-4 space-y-4">
             {devCode && (
               <p className="text-[11px] text-cyan-300 bg-cyan-500/10 border border-cyan-500/30 rounded-xl px-3 py-2">
-                Development mode — no SMS was sent. Your code is <strong className="font-mono">{devCode}</strong>.
+                Development mode — no email was sent. Your code is <strong className="font-mono">{devCode}</strong>.
               </p>
             )}
             <div>
@@ -215,15 +216,15 @@ export const LoginModal: React.FC = () => {
             <div className="flex items-center justify-between text-xs">
               <button
                 type="button"
-                onClick={() => { setStep('phone'); setError(null); }}
+                onClick={() => { setStep('email'); setError(null); }}
                 className="text-stone-400 hover:text-white flex items-center gap-1"
               >
-                <ArrowLeft className="w-3.5 h-3.5" /> Change number
+                <ArrowLeft className="w-3.5 h-3.5" /> Change email
               </button>
               <button
                 type="button"
                 disabled={busy || resendIn > 0}
-                onClick={() => void sendCode(phone)}
+                onClick={() => void sendCode(email)}
                 className="text-emerald-400 hover:text-emerald-300 disabled:text-stone-600"
               >
                 {resendIn > 0 ? `Resend in ${resendIn}s` : 'Resend code'}
@@ -246,6 +247,20 @@ export const LoginModal: React.FC = () => {
                 onChange={e => setProfile(p => ({ ...p, name: e.target.value }))}
                 className={inputClass}
               />
+            </div>
+            <div>
+              <label htmlFor="signup-phone" className="text-xs font-bold text-stone-300 block mb-1.5">Mobile number</label>
+              <input
+                id="signup-phone"
+                type="tel"
+                inputMode="tel"
+                autoComplete="tel"
+                placeholder="0772 123456"
+                value={profile.phone}
+                onChange={e => setProfile(p => ({ ...p, phone: e.target.value }))}
+                className={inputClass}
+              />
+              <p className="text-[11px] text-stone-500 mt-1.5">Shown to people you trade with so they can call you.</p>
             </div>
             <div>
               <label htmlFor="signup-district" className="text-xs font-bold text-stone-300 block mb-1.5">District</label>

@@ -378,10 +378,10 @@ export const Header: React.FC = () => {
                       <CheckCircle className="w-3.5 h-3.5 text-emerald-600" />
                       <span>Verified Pastoralist</span>
                     </div>
-                  ) : currentUser.verifiedPhone ? (
+                  ) : currentUser.verifiedEmail ? (
                     <div className="mt-1.5 flex items-center gap-1.5 text-xs text-stone-600 font-medium">
                       <CheckCircle className="w-3.5 h-3.5 text-stone-400" />
-                      <span>Phone verified</span>
+                      <span>Email verified</span>
                     </div>
                   ) : null}
                 </div>

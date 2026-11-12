@@ -3,7 +3,7 @@ import { request } from './listingsApi';
 
 export interface RequestOtpResult {
   sent: true;
-  phone: string; // normalised E.164
+  email: string; // normalised (lower-case)
   expiresInSeconds: number;
   resendAfterSeconds: number;
   devCode?: string; // local development only
@@ -15,6 +15,8 @@ export type VerifyOtpResult =
 
 export interface SignupProfile {
   name: string;
+  /** Contact number shown to buyers/sellers. */
+  phone: string;
   district: string;
   role: 'buyer' | 'seller';
 }
@@ -22,11 +24,11 @@ export interface SignupProfile {
 export const authApi = {
   me: () => request<{ user: User | null }>('/api/auth/me'),
 
-  requestOtp: (phone: string) =>
-    request<RequestOtpResult>('/api/auth/request-otp', { method: 'POST', body: JSON.stringify({ phone }) }),
+  requestOtp: (email: string) =>
+    request<RequestOtpResult>('/api/auth/request-otp', { method: 'POST', body: JSON.stringify({ email }) }),
 
-  verifyOtp: (phone: string, code: string, profile?: SignupProfile) =>
-    request<VerifyOtpResult>('/api/auth/verify-otp', { method: 'POST', body: JSON.stringify({ phone, code, profile }) }),
+  verifyOtp: (email: string, code: string, profile?: SignupProfile) =>
+    request<VerifyOtpResult>('/api/auth/verify-otp', { method: 'POST', body: JSON.stringify({ email, code, profile }) }),
 
   logout: () => request<void>('/api/auth/logout', { method: 'POST' }),
 

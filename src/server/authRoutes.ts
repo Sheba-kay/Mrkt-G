@@ -1,13 +1,13 @@
 import express from 'express';
-import { normalizePhone, isAllowedCountry, maskPhone } from './phone.ts';
-import { getSmsProvider, isDevSmsProvider } from './sms.ts';
+import { normalizePhone, isAllowedCountry } from './phone.ts';
+import { getEmailProvider, isDevEmailProvider, normalizeEmail, maskEmail, otpEmail } from './email.ts';
 import {
   issueOtp,
   discardOtp,
   checkOtp,
   consumeOtp,
-  findUserByPhone,
-  markPhoneVerified,
+  findUserByEmail,
+  markEmailVerified,
   createUser,
   upgradeToSeller,
   createSession,
@@ -23,9 +23,10 @@ import { handleDbError } from './db.ts';
 
 const IS_PRODUCTION = process.env.NODE_ENV === 'production';
 
-const invalidPhone = (res: express.Response) =>
-  res.status(400).json({ error: 'Enter a valid Ugandan mobile number, e.g. 0772 123456.' });
+const invalidEmail = (res: express.Response) =>
+  res.status(400).json({ error: 'Enter a valid email address.' });
 
+/** Contact number on the profile: any allowed-country mobile number. */
 function parsePhone(raw: unknown): string | null {
   const phone = normalizePhone(raw);
   return phone && isAllowedCountry(phone) ? phone : null;
@@ -35,35 +36,37 @@ function parseProfile(raw: any): { profile?: SignupProfile; errors: string[] } {
   const errors: string[] = [];
   const name = typeof raw?.name === 'string' ? raw.name.trim().replace(/\s+/g, ' ') : '';
   const district = typeof raw?.district === 'string' ? raw.district.trim() : '';
+  const phone = parsePhone(raw?.phone);
   const role = raw?.role;
   if (name.length < 2 || name.length > 100) errors.push('Enter your name (2-100 characters).');
+  if (!phone) errors.push('Enter a valid Ugandan mobile number, e.g. 0772 123456.');
   if (district.length < 2 || district.length > 100) errors.push('Choose your district.');
   if (role !== 'buyer' && role !== 'seller') errors.push("Choose whether you want to buy or sell.");
-  return errors.length ? { errors } : { errors, profile: { name, district, role } };
+  return errors.length ? { errors } : { errors, profile: { name, phone: phone!, district, role } };
 }
 
 export const authRouter = express.Router();
 
-// Per-IP limits on top of the per-phone limits enforced in authRepo.
+// Per-IP limits on top of the per-email limits enforced in authRepo.
 const requestOtpLimiter = rateLimit({ windowMs: 15 * 60_000, max: 10, message: 'Too many code requests. Please try again later.' });
 const verifyOtpLimiter = rateLimit({ windowMs: 15 * 60_000, max: 30, message: 'Too many attempts. Please try again later.' });
 
-/** Step 1: send a one-time code by SMS. */
+/** Step 1: email a one-time code. */
 authRouter.post('/auth/request-otp', requestOtpLimiter, async (req, res) => {
-  const phone = parsePhone(req.body?.phone);
-  if (!phone) return invalidPhone(res);
+  const email = normalizeEmail(req.body?.email);
+  if (!email) return invalidEmail(res);
 
-  let sms;
+  let mailer;
   try {
-    sms = getSmsProvider();
+    mailer = getEmailProvider();
   } catch (err) {
-    console.error('SMS provider misconfigured:', (err as Error).message);
-    return res.status(503).json({ error: 'SMS sign-in is temporarily unavailable.' });
+    console.error('Email provider misconfigured:', (err as Error).message);
+    return res.status(503).json({ error: 'Email sign-in is temporarily unavailable.' });
   }
 
   let otp;
   try {
-    otp = await issueOtp(phone, req.ip);
+    otp = await issueOtp(email, req.ip);
   } catch (err) {
     if (err instanceof OtpThrottledError) {
       res.setHeader('Retry-After', err.retryAfterSeconds);
@@ -73,21 +76,21 @@ authRouter.post('/auth/request-otp', requestOtpLimiter, async (req, res) => {
   }
 
   try {
-    await sms.send(phone, `Your Cattle Marketplace code is ${otp.code}. It expires in ${OTP_TTL_SECONDS / 60} minutes. Never share this code.`);
+    await mailer.send({ to: email, ...otpEmail(otp.code, OTP_TTL_SECONDS / 60) });
   } catch (err) {
-    console.error(`SMS to ${maskPhone(phone)} failed:`, (err as Error).message);
+    console.error(`Email to ${maskEmail(email)} failed:`, (err as Error).message);
     await discardOtp(otp.id).catch(() => {});
-    return res.status(502).json({ error: 'We could not send the SMS. Please check the number and try again.' });
+    return res.status(502).json({ error: 'We could not send the email. Please check the address and try again.' });
   }
 
-  // Same response whether or not the number has an account (no enumeration).
+  // Same response whether or not the address has an account (no enumeration).
   res.json({
     sent: true,
-    phone,
+    email,
     expiresInSeconds: OTP_TTL_SECONDS,
     resendAfterSeconds: OTP_RESEND_COOLDOWN_SECONDS,
-    // Local development only: echo the code so it can be typed in without a phone.
-    ...(!IS_PRODUCTION && isDevSmsProvider() ? { devCode: otp.code } : {})
+    // Local development only: echo the code so it can be typed in without an inbox.
+    ...(!IS_PRODUCTION && isDevEmailProvider() ? { devCode: otp.code } : {})
   });
 });
 
@@ -96,13 +99,13 @@ authRouter.post('/auth/request-otp', requestOtpLimiter, async (req, res) => {
  * `{ status: 'profile_required' }` and resubmit the same code with `profile`.
  */
 authRouter.post('/auth/verify-otp', verifyOtpLimiter, async (req, res) => {
-  const phone = parsePhone(req.body?.phone);
-  if (!phone) return invalidPhone(res);
+  const email = normalizeEmail(req.body?.email);
+  if (!email) return invalidEmail(res);
   const code = typeof req.body?.code === 'string' ? req.body.code.replace(/\s/g, '') : '';
-  if (!/^\d{6}$/.test(code)) return res.status(400).json({ error: 'Enter the 6-digit code from the SMS.' });
+  if (!/^\d{6}$/.test(code)) return res.status(400).json({ error: 'Enter the 6-digit code from the email.' });
 
   try {
-    const check = await checkOtp(phone, code);
+    const check = await checkOtp(email, code);
     if ('reason' in check) {
       if (check.reason === 'mismatch') {
         return res.status(400).json({
@@ -118,16 +121,16 @@ authRouter.post('/auth/verify-otp', verifyOtpLimiter, async (req, res) => {
       });
     }
 
-    let user = await findUserByPhone(phone);
+    let user = await findUserByEmail(email);
     if (!user) {
       if (!req.body?.profile) return res.json({ status: 'profile_required' });
       const { profile, errors } = parseProfile(req.body.profile);
       if (!profile) return res.status(400).json({ error: errors[0], details: errors });
       if (!(await consumeOtp(check.otpId))) return res.status(400).json({ error: 'This code was already used.', codeExpired: true });
-      user = await createUser(phone, profile);
+      user = await createUser(email, profile);
     } else {
       if (!(await consumeOtp(check.otpId))) return res.status(400).json({ error: 'This code was already used.', codeExpired: true });
-      if (!user.verifiedPhone) user = await markPhoneVerified(user.id);
+      if (!user.verifiedEmail) user = await markEmailVerified(user.id);
     }
 
     const token = await createSession(user.id, req.get('user-agent'), req.ip);
@@ -135,8 +138,8 @@ authRouter.post('/auth/verify-otp', verifyOtpLimiter, async (req, res) => {
     res.json({ status: 'signed_in', user });
   } catch (err) {
     if ((err as any)?.code === '23505') {
-      // Two sign-ups for the same phone raced; ask the user to retry.
-      return res.status(409).json({ error: 'This number was just registered. Please sign in again.' });
+      // Two sign-ups for the same email raced; ask the user to retry.
+      return res.status(409).json({ error: 'This email was just registered. Please sign in again.' });
     }
     handleDbError(res, err, 'verify code');
   }

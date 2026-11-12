@@ -140,12 +140,13 @@ $$ LANGUAGE plpgsql;
 CREATE TABLE IF NOT EXISTS users (
   id VARCHAR(64) PRIMARY KEY DEFAULT gen_random_uuid()::text,
   name VARCHAR(255) NOT NULL,
-  phone VARCHAR(50) NOT NULL UNIQUE,
-  email VARCHAR(255) UNIQUE, -- optional: phone (E.164) is the login identifier
+  phone VARCHAR(50) NOT NULL, -- contact number (E.164); not unique, not verified
+  email VARCHAR(255) UNIQUE, -- lower-case; the sign-in identifier (emailed codes)
   password_hash TEXT,
   role user_role NOT NULL DEFAULT 'seller',
   verification_status verification_status NOT NULL DEFAULT 'unverified',
   verified_phone BOOLEAN NOT NULL DEFAULT FALSE,
+  verified_email BOOLEAN NOT NULL DEFAULT FALSE,
   verified_id BOOLEAN NOT NULL DEFAULT FALSE,
   avatar_url TEXT,
   location VARCHAR(255) NOT NULL,
@@ -554,12 +555,12 @@ COMMENT ON TABLE district_price_indices IS 'Weekly liveweight price benchmark ac
 COMMENT ON TABLE escrow_transactions IS 'Guaranteed mobile money & bank transfer escrow protection for cattle trade transactions';
 
 -- ==============================================================================
--- AUTHENTICATION (phone OTP) — mirrors migrations/001_phone_otp_auth.sql
+-- AUTHENTICATION (emailed one-time codes) — mirrors migrations/001 and 002
 -- ==============================================================================
 
 CREATE TABLE IF NOT EXISTS otp_codes (
   id VARCHAR(64) PRIMARY KEY DEFAULT gen_random_uuid()::text,
-  phone VARCHAR(20) NOT NULL,
+  email VARCHAR(254) NOT NULL,
   code_hash TEXT NOT NULL,
   attempts INTEGER NOT NULL DEFAULT 0,
   expires_at TIMESTAMPTZ NOT NULL,
@@ -568,7 +569,7 @@ CREATE TABLE IF NOT EXISTS otp_codes (
   created_at TIMESTAMPTZ NOT NULL DEFAULT CURRENT_TIMESTAMP
 );
 
-CREATE INDEX IF NOT EXISTS idx_otp_codes_phone_created ON otp_codes(phone, created_at DESC);
+CREATE INDEX IF NOT EXISTS idx_otp_codes_email_created ON otp_codes(email, created_at DESC);
 
 CREATE TABLE IF NOT EXISTS user_sessions (
   id VARCHAR(64) PRIMARY KEY DEFAULT gen_random_uuid()::text,

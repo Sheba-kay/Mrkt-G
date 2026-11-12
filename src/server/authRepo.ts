@@ -10,7 +10,7 @@ import { mapUser } from './listingsRepo.ts';
 export const OTP_TTL_SECONDS = 5 * 60;
 export const OTP_MAX_ATTEMPTS = 5;
 export const OTP_RESEND_COOLDOWN_SECONDS = 60;
-export const OTP_MAX_PER_PHONE_PER_HOUR = 5;
+export const OTP_MAX_PER_EMAIL_PER_HOUR = 5;
 export const SESSION_TTL_SECONDS = 30 * 24 * 60 * 60;
 
 let devSecret: string | null = null;
@@ -29,8 +29,8 @@ function authSecret(): string {
   return devSecret;
 }
 
-const hashOtp = (phone: string, code: string) =>
-  crypto.createHmac('sha256', authSecret()).update(`${phone}:${code}`).digest('hex');
+const hashOtp = (email: string, code: string) =>
+  crypto.createHmac('sha256', authSecret()).update(`${email}:${code}`).digest('hex');
 
 const hashToken = (token: string) => crypto.createHash('sha256').update(token).digest('hex');
 
@@ -51,20 +51,20 @@ export class OtpThrottledError extends Error {
 }
 
 /**
- * Issue a fresh 6-digit code for `phone`, invalidating any earlier unused code.
- * Enforces a resend cooldown and an hourly cap per phone number.
+ * Issue a fresh 6-digit code for `email`, invalidating any earlier unused code.
+ * Enforces a resend cooldown and an hourly cap per email number.
  */
-export async function issueOtp(phone: string, requestIp: string | undefined): Promise<{ code: string; id: string }> {
+export async function issueOtp(email: string, requestIp: string | undefined): Promise<{ code: string; id: string }> {
   return withTransaction(async client => {
-    // Serialise concurrent requests for the same phone.
-    await client.query('SELECT pg_advisory_xact_lock(hashtext($1))', [`otp:${phone}`]);
+    // Serialise concurrent requests for the same email.
+    await client.query('SELECT pg_advisory_xact_lock(hashtext($1))', [`otp:${email}`]);
 
     const recent = await client.query(
       `SELECT
          COUNT(*) FILTER (WHERE created_at > CURRENT_TIMESTAMP - INTERVAL '1 hour') AS last_hour,
          MAX(created_at) AS last_sent
-       FROM otp_codes WHERE phone = $1`,
-      [phone]
+       FROM otp_codes WHERE email = $1`,
+      [email]
     );
     const lastHour = Number(recent.rows[0].last_hour);
     const lastSent: Date | null = recent.rows[0].last_sent;
@@ -76,21 +76,21 @@ export async function issueOtp(phone: string, requestIp: string | undefined): Pr
         throw new OtpThrottledError(`Please wait ${wait}s before requesting another code.`, wait);
       }
     }
-    if (lastHour >= OTP_MAX_PER_PHONE_PER_HOUR) {
-      throw new OtpThrottledError('Too many codes requested for this number. Try again in an hour.', 3600);
+    if (lastHour >= OTP_MAX_PER_EMAIL_PER_HOUR) {
+      throw new OtpThrottledError('Too many codes requested for this email address. Try again in an hour.', 3600);
     }
 
     await client.query(
-      'UPDATE otp_codes SET consumed_at = CURRENT_TIMESTAMP WHERE phone = $1 AND consumed_at IS NULL',
-      [phone]
+      'UPDATE otp_codes SET consumed_at = CURRENT_TIMESTAMP WHERE email = $1 AND consumed_at IS NULL',
+      [email]
     );
 
     const code = crypto.randomInt(0, 1_000_000).toString().padStart(6, '0');
     const { rows } = await client.query(
-      `INSERT INTO otp_codes (phone, code_hash, expires_at, request_ip)
+      `INSERT INTO otp_codes (email, code_hash, expires_at, request_ip)
        VALUES ($1, $2, CURRENT_TIMESTAMP + make_interval(secs => $3), $4)
        RETURNING id`,
-      [phone, hashOtp(phone, code), OTP_TTL_SECONDS, requestIp ?? null]
+      [email, hashOtp(email, code), OTP_TTL_SECONDS, requestIp ?? null]
     );
     return { code, id: rows[0].id };
   });
@@ -106,18 +106,18 @@ export type OtpCheck =
   | { ok: false; reason: 'missing' | 'locked' | 'mismatch'; attemptsRemaining?: number };
 
 /**
- * Check `code` against the latest live code for `phone`. A wrong guess uses up
+ * Check `code` against the latest live code for `email`. A wrong guess uses up
  * an attempt; a correct code is NOT consumed here (see consumeOtp), so the
  * client can complete sign-up details and resubmit it.
  */
-export async function checkOtp(phone: string, code: string): Promise<OtpCheck> {
+export async function checkOtp(email: string, code: string): Promise<OtpCheck> {
   return withTransaction(async client => {
     const { rows } = await client.query(
       `SELECT id, code_hash, attempts FROM otp_codes
-        WHERE phone = $1 AND consumed_at IS NULL AND expires_at > CURRENT_TIMESTAMP
+        WHERE email = $1 AND consumed_at IS NULL AND expires_at > CURRENT_TIMESTAMP
         ORDER BY created_at DESC LIMIT 1
         FOR UPDATE`,
-      [phone]
+      [email]
     );
     const otp = rows[0];
     if (!otp) return { ok: false, reason: 'missing' };
@@ -127,7 +127,7 @@ export async function checkOtp(phone: string, code: string): Promise<OtpCheck> {
       return { ok: false, reason: 'locked' };
     }
 
-    if (!safeEqualHex(otp.code_hash, hashOtp(phone, code))) {
+    if (!safeEqualHex(otp.code_hash, hashOtp(email, code))) {
       const attempts = otp.attempts + 1;
       await client.query(
         `UPDATE otp_codes SET attempts = $2::int,
@@ -156,14 +156,14 @@ export async function consumeOtp(otpId: string): Promise<boolean> {
 // Users
 // ==============================================================================
 
-export async function findUserByPhone(phone: string): Promise<User | null> {
-  const { rows } = await pool().query('SELECT * FROM users WHERE phone = $1', [phone]);
+export async function findUserByEmail(email: string): Promise<User | null> {
+  const { rows } = await pool().query('SELECT * FROM users WHERE email = $1', [email]);
   return rows[0] ? mapUser(rows[0]) : null;
 }
 
-export async function markPhoneVerified(userId: string): Promise<User> {
+export async function markEmailVerified(userId: string): Promise<User> {
   const { rows } = await pool().query(
-    'UPDATE users SET verified_phone = TRUE WHERE id = $1 RETURNING *',
+    'UPDATE users SET verified_email = TRUE WHERE id = $1 RETURNING *',
     [userId]
   );
   return mapUser(rows[0]);
@@ -171,16 +171,18 @@ export async function markPhoneVerified(userId: string): Promise<User> {
 
 export interface SignupProfile {
   name: string;
+  /** Contact number (E.164). Not verified. */
+  phone: string;
   district: string;
   role: Extract<UserRole, 'buyer' | 'seller'>;
 }
 
-export async function createUser(phone: string, profile: SignupProfile): Promise<User> {
+export async function createUser(email: string, profile: SignupProfile): Promise<User> {
   const { rows } = await pool().query(
-    `INSERT INTO users (phone, name, district, location, role, verified_phone)
-     VALUES ($1, $2, $3, $3, $4, TRUE)
+    `INSERT INTO users (email, phone, name, district, location, role, verified_email)
+     VALUES ($1, $2, $3, $4, $4, $5, TRUE)
      RETURNING *`,
-    [phone, profile.name, profile.district, profile.role]
+    [email, profile.phone, profile.name, profile.district, profile.role]
   );
   return mapUser(rows[0]);
 }

@@ -21,7 +21,7 @@ export function normalizePhone(input: unknown, defaultCountryCode = '256'): stri
   return `+${digits}`;
 }
 
-/** Country calling codes we will send SMS to (guards against SMS-pumping fraud). */
+/** Country calling codes accepted for profile contact numbers. */
 export function allowedCountryCodes(): string[] {
   return (process.env.OTP_ALLOWED_COUNTRY_CODES || '256')
     .split(',')
