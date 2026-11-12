@@ -18,6 +18,8 @@ export interface User {
   verifiedPhone: boolean;
   /** Signed in with an emailed code at least once. */
   verifiedEmail?: boolean;
+  /** Suspended by an administrator (can't sign in; listings hidden). */
+  suspended?: boolean;
   verifiedId: boolean;
   avatar: string;
   location: string;

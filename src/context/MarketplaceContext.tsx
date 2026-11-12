@@ -4,6 +4,7 @@ import { listingsApi, type ListingCounter } from '../api/listingsApi';
 import { reportsApi } from '../api/reportsApi';
 import { authApi } from '../api/authApi';
 import { inboxApi, type Inbox } from '../api/inboxApi';
+import { toast } from '../components/ui/Toaster';
 import {
   CattleListing,
   CattleType,
@@ -164,6 +165,15 @@ const initialFilters: FilterState = {
 
 const MarketplaceContext = createContext<MarketplaceContextType | undefined>(undefined);
 
+const TABS = ['home', 'browse', 'sell', 'saved', 'favorites', 'messages', 'dashboard', 'admin', 'breeds', 'ai-estimator', 'market-intelligence'] as const;
+type Tab = (typeof TABS)[number];
+
+const tabFromUrl = (): Tab => {
+  const tab = new URLSearchParams(window.location.search).get('tab');
+  return tab && (TABS as readonly string[]).includes(tab) ? (tab as Tab) : 'browse';
+};
+const listingFromUrl = (): string | null => new URLSearchParams(window.location.search).get('listing');
+
 /** How often the signed-in user's inbox is refreshed while the tab is visible. */
 const INBOX_POLL_MS = 20_000;
 
@@ -196,8 +206,9 @@ const GUEST_USER: User = {
 
 export const MarketplaceProvider: React.FC<{ children: React.ReactNode }> = ({ children }) => {
   // Navigation & active view states
-  const [activeTab, setActiveTab] = useState<'home' | 'browse' | 'sell' | 'saved' | 'favorites' | 'messages' | 'dashboard' | 'admin' | 'breeds' | 'ai-estimator' | 'market-intelligence'>('browse');
-  const [selectedCattleId, setSelectedCattleId] = useState<string | null>(null);
+  // Initial tab / open listing come from the URL (shared links, reloads).
+  const [activeTab, setActiveTab] = useState<Tab>(() => tabFromUrl());
+  const [selectedCattleId, setSelectedCattleId] = useState<string | null>(() => listingFromUrl());
   const [activeEstimatorCattle, setActiveEstimatorCattle] = useState<CattleListing | null>(null);
   const [selectedSellerId, setSelectedSellerId] = useState<string | null>(null);
   const [activeChatConversationId, setActiveChatConversationId] = useState<string | null>(null);
@@ -277,6 +288,87 @@ export const MarketplaceProvider: React.FC<{ children: React.ReactNode }> = ({ c
   useEffect(() => {
     reloadData();
   }, [reloadData]);
+
+  // ---------------------------------------------------------------------------
+  // Shareable URLs: ?tab=<tab>&listing=<id>. Back/forward move between them.
+  // ---------------------------------------------------------------------------
+
+  const applyingUrlRef = useRef(true); // true while state is being set FROM the URL
+
+  // Browser back/forward.
+  useEffect(() => {
+    const onPop = () => {
+      applyingUrlRef.current = true;
+      setActiveTab(tabFromUrl());
+      setSelectedCattleId(listingFromUrl());
+    };
+    window.addEventListener('popstate', onPop);
+    return () => window.removeEventListener('popstate', onPop);
+  }, []);
+
+  // State -> URL (a new history entry per tab change / opened listing).
+  useEffect(() => {
+    const params = new URLSearchParams(window.location.search);
+    if (activeTab === 'browse') params.delete('tab');
+    else params.set('tab', activeTab);
+    if (selectedCattleId) params.set('listing', selectedCattleId);
+    else params.delete('listing');
+    const qs = params.toString();
+    const url = `${window.location.pathname}${qs ? `?${qs}` : ''}`;
+    if (url !== `${window.location.pathname}${window.location.search}`) {
+      if (applyingUrlRef.current) window.history.replaceState(null, '', url);
+      else window.history.pushState(null, '', url);
+    }
+    applyingUrlRef.current = false;
+  }, [activeTab, selectedCattleId]);
+
+  // A shared link to a listing that no longer exists.
+  useEffect(() => {
+    if (dataSource === 'loading' || !selectedCattleId) return;
+    if (!listings.some(c => c.id === selectedCattleId)) {
+      toast.info('That listing is no longer available.');
+      setSelectedCattleId(null);
+    }
+  }, [dataSource, selectedCattleId, listings]);
+
+  /** Close whichever dialog is on top. Returns false if none was open. */
+  const closeTopDialog = (): boolean => {
+    if (isLoginModalOpen) { setIsLoginModalOpen(false); setLoginReason(null); return true; }
+    if (isReviewModalOpen) { setIsReviewModalOpen(false); return true; }
+    if (isReportModalOpen) { setIsReportModalOpen(false); return true; }
+    if (isDbModalOpen) { setIsDbModalOpen(false); return true; }
+    if (activeChatConversationId) { setActiveChatConversationId(null); return true; }
+    if (selectedSellerId) { setSelectedSellerId(null); return true; }
+    if (isComparisonModalOpen) { setIsComparisonModalOpen(false); return true; }
+    if (isSavedSearchesModalOpen) { setIsSavedSearchesModalOpen(false); return true; }
+    if (isBreedsModalOpen) { setIsBreedsModalOpen(false); return true; }
+    if (isHowItWorksModalOpen) { setIsHowItWorksModalOpen(false); return true; }
+    if (selectedCattleId) { setSelectedCattleId(null); return true; }
+    return false;
+  };
+  const closeTopDialogRef = useRef(closeTopDialog);
+  closeTopDialogRef.current = closeTopDialog;
+
+  useEffect(() => {
+    const onKey = (e: KeyboardEvent) => {
+      if (e.key === 'Escape' && closeTopDialogRef.current()) e.preventDefault();
+    };
+    window.addEventListener('keydown', onKey);
+    return () => window.removeEventListener('keydown', onKey);
+  }, []);
+
+  // Stop the page behind a dialog from scrolling.
+  const anyDialogOpen =
+    !!selectedCattleId || !!selectedSellerId || !!activeChatConversationId || isLoginModalOpen || isReviewModalOpen ||
+    isReportModalOpen || isDbModalOpen || isComparisonModalOpen || isSavedSearchesModalOpen || isBreedsModalOpen || isHowItWorksModalOpen;
+  useEffect(() => {
+    if (!anyDialogOpen) return;
+    const previous = document.body.style.overflow;
+    document.body.style.overflow = 'hidden';
+    return () => {
+      document.body.style.overflow = previous;
+    };
+  }, [anyDialogOpen]);
 
   // Reports are moderator-only on the server, so only admins load them.
   useEffect(() => {
@@ -367,7 +459,7 @@ export const MarketplaceProvider: React.FC<{ children: React.ReactNode }> = ({ c
         onDone?.(conv);
       })
       .catch(err => {
-        alert(`${failureMessage}: ${err?.message || 'Unknown error'}`);
+        toast.error(`${failureMessage}: ${err?.message || 'Unknown error'}`);
         refreshInbox();
       });
   };
@@ -401,7 +493,7 @@ export const MarketplaceProvider: React.FC<{ children: React.ReactNode }> = ({ c
       .catch(err => {
         console.error(failureMessage, err);
         if (silent) return; // best-effort writes (e.g. counters) don't resync the UI
-        alert(`${failureMessage}: ${err?.message || 'Unknown error'}`);
+        toast.error(`${failureMessage}: ${err?.message || 'Unknown error'}`);
         reloadData();
       });
   };
@@ -585,7 +677,7 @@ export const MarketplaceProvider: React.FC<{ children: React.ReactNode }> = ({ c
       applyRole('seller', false);
       return true;
     } catch (err: any) {
-      alert(`Could not switch your account to selling: ${err?.message || 'Unknown error'}`);
+      toast.error(`Could not switch your account to selling: ${err?.message || 'Unknown error'}`);
       return false;
     }
   };
@@ -598,7 +690,7 @@ export const MarketplaceProvider: React.FC<{ children: React.ReactNode }> = ({ c
         return;
       }
       if (role === 'admin' && authUser.role !== 'admin') {
-        alert('Your account does not have moderator access.');
+        toast.error('Your account does not have moderator access.');
         return;
       }
       if (role === 'seller' && authUser.role === 'buyer') {
@@ -725,25 +817,26 @@ export const MarketplaceProvider: React.FC<{ children: React.ReactNode }> = ({ c
     if (dataSourceRef.current !== 'database') return;
 
     (exists ? inboxApi.removeFavorite(cattleId) : inboxApi.addFavorite(cattleId))
-      .then(({ favoritesCount }) => setCount(() => favoritesCount))
+      .then(({ favoritesCount }) => {
+        setCount(() => favoritesCount);
+        if (!exists) toast.success('Saved to your favourites.');
+      })
       .catch(err => {
         setLocal(exists);
         setCount(n => n - delta);
-        alert(`Could not update favourites: ${err?.message || 'Unknown error'}`);
+        toast.error(`Could not update favourites: ${err?.message || 'Unknown error'}`);
       });
   };
 
   const toggleCompare = (cattleId: string) => {
-    setComparedCattleIds(prev => {
-      if (prev.includes(cattleId)) {
-        return prev.filter(id => id !== cattleId);
-      }
-      if (prev.length >= 4) {
-        alert('You can compare up to 4 cattle at a time. Remove one to add this one.');
-        return prev;
-      }
-      return [...prev, cattleId];
-    });
+    // Side effects stay outside the state updater (StrictMode runs updaters twice).
+    if (!comparedCattleIds.includes(cattleId) && comparedCattleIds.length >= 4) {
+      toast.info('You can compare up to 4 cattle at a time. Remove one to add another.');
+      return;
+    }
+    setComparedCattleIds(prev =>
+      prev.includes(cattleId) ? prev.filter(id => id !== cattleId) : prev.length >= 4 ? prev : [...prev, cattleId]
+    );
   };
 
   const removeCompare = (cattleId: string) => {
@@ -1177,11 +1270,12 @@ export const MarketplaceProvider: React.FC<{ children: React.ReactNode }> = ({ c
             : c)));
           setConversations(prev => prev.map(c => (c.cattleId === cattleId && c.buyerId === authUser?.id ? { ...c, reviewed: true } : c)));
           closeReviewModal();
+          toast.success('Thanks! Your review is now on the seller\'s profile.');
           try {
             confetti({ particleCount: 50, spread: 60, origin: { y: 0.7 } });
           } catch {}
         })
-        .catch(err => alert(`Could not save your review: ${err?.message || 'Unknown error'}`));
+        .catch(err => toast.error(`Could not save your review: ${err?.message || 'Unknown error'}`));
       return;
     }
     const newRev: Review = {
@@ -1237,7 +1331,7 @@ export const MarketplaceProvider: React.FC<{ children: React.ReactNode }> = ({ c
       saved => replaceReports([saved])
     );
     closeReportModal();
-    alert('Thank you. Your report has been submitted to the marketplace administration board for urgent investigation.');
+    toast.success('Thank you. Your report was sent to the moderators.');
   };
 
   const createListing = (listingData: Omit<CattleListing, 'id' | 'createdAt' | 'updatedAt' | 'views' | 'favoritesCount' | 'inquiriesCount' | 'seller' | 'sellerId'>): string => {
@@ -1424,15 +1518,18 @@ export const MarketplaceProvider: React.FC<{ children: React.ReactNode }> = ({ c
       Object.entries(newSaved.parameters).filter(([, v]) => v !== undefined && v !== '' && v !== false)
     ) as SavedSearch['parameters'];
     inboxApi.saveSearch({ title: newSaved.title.slice(0, 255), parameters, matchCount: filteredListings.length })
-      .then(saved => setSavedSearches(prev => [saved, ...prev]))
-      .catch(err => alert(`Could not save this search: ${err?.message || 'Unknown error'}`));
+      .then(saved => {
+        setSavedSearches(prev => [saved, ...prev]);
+        toast.success("Search saved. We'll notify you about new matches.");
+      })
+      .catch(err => toast.error(`Could not save this search: ${err?.message || 'Unknown error'}`));
   };
 
   const deleteSavedSearch = (id: string) => {
     setSavedSearches(prev => prev.filter(s => s.id !== id));
     if (isLiveNow()) {
       inboxApi.deleteSearch(id).catch(err => {
-        alert(`Could not delete the saved search: ${err?.message || 'Unknown error'}`);
+        toast.error(`Could not delete the saved search: ${err?.message || 'Unknown error'}`);
         refreshInbox();
       });
     }
@@ -1445,7 +1542,7 @@ export const MarketplaceProvider: React.FC<{ children: React.ReactNode }> = ({ c
     setSavedSearches(prev => prev.map(s => (s.id === id ? { ...s, notificationsEnabled: enabled } : s)));
     if (isLiveNow()) {
       inboxApi.setSearchAlerts(id, enabled).catch(err => {
-        alert(`Could not update alerts: ${err?.message || 'Unknown error'}`);
+        toast.error(`Could not update alerts: ${err?.message || 'Unknown error'}`);
         refreshInbox();
       });
     }

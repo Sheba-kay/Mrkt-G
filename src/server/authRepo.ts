@@ -221,7 +221,7 @@ export async function getSessionUser(token: string): Promise<User | null> {
        UPDATE user_sessions SET last_seen_at = CURRENT_TIMESTAMP
         WHERE id IN (SELECT id FROM s WHERE last_seen_at < CURRENT_TIMESTAMP - INTERVAL '5 minutes')
      )
-     SELECT u.* FROM s JOIN users u ON u.id = s.user_id`,
+     SELECT u.* FROM s JOIN users u ON u.id = s.user_id WHERE u.suspended_at IS NULL`,
     [hashToken(token)]
   );
   return rows[0] ? mapUser(rows[0]) : null;

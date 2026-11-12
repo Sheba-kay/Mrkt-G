@@ -1,4 +1,4 @@
-import React, { useState } from 'react';
+import React, { useEffect, useState } from 'react';
 import {
   X,
   Heart,
@@ -20,6 +20,9 @@ import {
   Eye
 } from 'lucide-react';
 import { useMarketplace } from '../context/MarketplaceContext';
+import { SmartImage } from './ui/SmartImage';
+import { Avatar } from './ui/Avatar';
+import { toast } from './ui/Toaster';
 import { formatCurrency, formatAge, formatRelativeTime } from '../utils/formatters';
 
 export const CattleDetailModal: React.FC = () => {
@@ -43,6 +46,25 @@ export const CattleDetailModal: React.FC = () => {
   const [showPhone, setShowPhone] = useState<boolean>(false);
   const [isVideoActive, setIsVideoActive] = useState<boolean>(false);
 
+  useEffect(() => {
+    setActiveMediaIndex(0);
+    setShowPhone(false);
+    setIsVideoActive(false);
+  }, [selectedCattleId]);
+
+  // Left/right arrow keys browse photos.
+  const photoCount = listings.find(c => c.id === selectedCattleId)?.photos.length ?? 0;
+  useEffect(() => {
+    if (!selectedCattleId || photoCount < 2) return;
+    const onKey = (e: KeyboardEvent) => {
+      if ((e.target as HTMLElement)?.closest('input, textarea, select')) return;
+      if (e.key === 'ArrowRight') setActiveMediaIndex(i => (i + 1) % photoCount);
+      if (e.key === 'ArrowLeft') setActiveMediaIndex(i => (i - 1 + photoCount) % photoCount);
+    };
+    window.addEventListener('keydown', onKey);
+    return () => window.removeEventListener('keydown', onKey);
+  }, [selectedCattleId, photoCount]);
+
   if (!selectedCattleId) return null;
 
   const cattle = listings.find(c => c.id === selectedCattleId);
@@ -55,10 +77,19 @@ export const CattleDetailModal: React.FC = () => {
     .filter(c => c.id !== cattle.id && (c.breed === cattle.breed || c.type === cattle.type))
     .slice(0, 3);
 
-  const handleShare = () => {
-    if (navigator.clipboard) {
-      navigator.clipboard.writeText(window.location.href);
-      alert('Link to cattle listing copied to clipboard!');
+  const handleShare = async () => {
+    const url = `${window.location.origin}${window.location.pathname}?listing=${encodeURIComponent(cattle.id)}`;
+    const text = `${cattle.title} — ${cattle.breed} ${cattle.type} in ${cattle.district}`;
+    try {
+      // Phones: native share sheet (WhatsApp, SMS…). Desktop: copy the link.
+      if (navigator.share && window.matchMedia('(pointer: coarse)').matches) {
+        await navigator.share({ title: cattle.title, text, url });
+        return;
+      }
+      await navigator.clipboard.writeText(url);
+      toast.success('Link copied. Paste it in WhatsApp, SMS or email.');
+    } catch (err) {
+      if ((err as DOMException)?.name !== 'AbortError') toast.error('Could not share this link.');
     }
   };
 
@@ -72,7 +103,7 @@ export const CattleDetailModal: React.FC = () => {
               {cattle.type}
             </span>
             <span className="text-xs text-stone-400 hidden sm:inline truncate">
-              Listing ID: #{cattle.id}
+              Ref #{cattle.id.replace(/-/g, '').slice(0, 8).toUpperCase()}
             </span>
           </div>
 
@@ -80,6 +111,7 @@ export const CattleDetailModal: React.FC = () => {
             <button
               onClick={handleShare}
               title="Share listing"
+              aria-label="Share listing"
               className="p-1.5 sm:p-2 rounded-xl bg-stone-800 text-stone-300 hover:text-white transition"
             >
               <Share2 className="w-4 h-4" />
@@ -88,6 +120,8 @@ export const CattleDetailModal: React.FC = () => {
             <button
               onClick={() => toggleCompare(cattle.id)}
               title={isCompared ? "Remove from comparison" : "Compare"}
+              aria-label={isCompared ? 'Remove from comparison' : 'Add to comparison'}
+              aria-pressed={isCompared}
               className={`p-1.5 sm:p-2 rounded-xl transition ${
                 isCompared ? 'bg-amber-500 text-stone-950' : 'bg-stone-800 text-stone-300 hover:text-white'
               }`}
@@ -97,7 +131,9 @@ export const CattleDetailModal: React.FC = () => {
 
             <button
               onClick={() => toggleFavorite(cattle.id)}
-              title="Save favorite"
+              title={isFavorited ? 'Remove from favourites' : 'Save favourite'}
+              aria-label={isFavorited ? 'Remove from favourites' : 'Save to favourites'}
+              aria-pressed={isFavorited}
               className={`p-1.5 sm:p-2 rounded-xl transition ${
                 isFavorited ? 'bg-rose-500 text-white' : 'bg-stone-800 text-stone-300 hover:text-rose-400'
               }`}
@@ -107,6 +143,8 @@ export const CattleDetailModal: React.FC = () => {
 
             <button
               onClick={closeCattleDetail}
+              aria-label="Close"
+              title="Close (Esc)"
               className="p-1.5 sm:p-2 rounded-xl bg-stone-800 text-stone-400 hover:text-white transition"
             >
               <X className="w-5 h-5" />
@@ -138,11 +176,38 @@ export const CattleDetailModal: React.FC = () => {
                     </a>
                   </div>
                 ) : (
-                  <img
-                    src={cattle.photos?.[activeMediaIndex] || cattle.photos?.[0] || ''}
-                    alt={cattle.title}
-                    className="w-full h-full object-cover"
-                  />
+                  <>
+                    <SmartImage
+                      key={activeMediaIndex}
+                      src={cattle.photos?.[activeMediaIndex] || cattle.photos?.[0]}
+                      alt={`${cattle.title} — photo ${activeMediaIndex + 1}`}
+                      loading="eager"
+                      width={720}
+                      tone="dark"
+                      wrapperClassName="absolute inset-0"
+                    />
+                    {cattle.photos.length > 1 && (
+                      <>
+                        <button
+                          onClick={() => setActiveMediaIndex(i => (i - 1 + cattle.photos.length) % cattle.photos.length)}
+                          aria-label="Previous photo"
+                          className="absolute left-3 top-1/2 -translate-y-1/2 w-9 h-9 rounded-full bg-stone-950/70 text-white text-lg flex items-center justify-center hover:bg-stone-950 transition"
+                        >
+                          ‹
+                        </button>
+                        <button
+                          onClick={() => setActiveMediaIndex(i => (i + 1) % cattle.photos.length)}
+                          aria-label="Next photo"
+                          className="absolute right-3 top-1/2 -translate-y-1/2 w-9 h-9 rounded-full bg-stone-950/70 text-white text-lg flex items-center justify-center hover:bg-stone-950 transition"
+                        >
+                          ›
+                        </button>
+                        <span className="absolute bottom-3 right-3 bg-stone-950/75 text-white text-[11px] font-semibold px-2 py-0.5 rounded-md">
+                          {activeMediaIndex + 1} / {cattle.photos.length}
+                        </span>
+                      </>
+                    )}
+                  </>
                 )}
 
                 {cattle.featured && (
@@ -169,13 +234,15 @@ export const CattleDetailModal: React.FC = () => {
                       setIsVideoActive(false);
                       setActiveMediaIndex(i);
                     }}
+                    aria-label={`Show photo ${i + 1}`}
+                    aria-current={!isVideoActive && activeMediaIndex === i}
                     className={`w-20 h-16 rounded-xl overflow-hidden border-2 flex-shrink-0 transition ${
                       !isVideoActive && activeMediaIndex === i
                         ? 'border-amber-500 ring-2 ring-amber-500/40'
                         : 'border-stone-800 opacity-70 hover:opacity-100'
                     }`}
                   >
-                    <img src={p} alt="Thumb" className="w-full h-full object-cover" />
+                    <SmartImage src={p} alt={`Photo ${i + 1}`} width={80} tone="dark" wrapperClassName="w-full h-full" />
                   </button>
                 ))}
 
@@ -383,11 +450,7 @@ export const CattleDetailModal: React.FC = () => {
           {/* Section 4: Seller Profile Card */}
           <div className="bg-gradient-to-br from-stone-950 to-stone-900 p-6 rounded-3xl border border-stone-800 flex flex-col sm:flex-row items-start sm:items-center justify-between gap-5">
             <div className="flex items-center gap-4">
-              <img
-                src={cattle.seller.avatar}
-                alt={cattle.seller.name}
-                className="w-16 h-16 rounded-2xl object-cover border-2 border-amber-500/50 shadow-lg"
-              />
+              <Avatar src={cattle.seller.avatar} name={cattle.seller.name} className="w-16 h-16 text-lg border-2 border-amber-500/50 shadow-lg" />
               <div>
                 <div className="flex items-center gap-2">
                   <h3 className="font-bold text-white text-base">{cattle.seller.name}</h3>
@@ -455,11 +518,7 @@ export const CattleDetailModal: React.FC = () => {
                     onClick={() => openCattleDetail(sc.id)}
                     className="bg-stone-950 p-3 rounded-2xl border border-stone-800 hover:border-amber-500/50 cursor-pointer transition flex items-center gap-3 group"
                   >
-                    <img
-                      src={sc.photos[0]}
-                      alt={sc.title}
-                      className="w-16 h-14 rounded-xl object-cover"
-                    />
+                    <SmartImage src={sc.photos[0]} alt={sc.title} width={64} tone="dark" wrapperClassName="w-16 h-14 rounded-xl flex-shrink-0" />
                     <div className="flex-1 min-w-0">
                       <h4 className="text-xs font-bold text-stone-200 truncate group-hover:text-amber-400">
                         {sc.title}

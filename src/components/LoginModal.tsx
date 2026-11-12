@@ -4,6 +4,7 @@ import { useMarketplace } from '../context/MarketplaceContext';
 import { authApi, type SignupProfile } from '../api/authApi';
 import { ApiError } from '../api/listingsApi';
 import { DISTRICTS } from '../data/mockData';
+import { suggestEmailFix } from '../utils/emailTypos';
 
 type Step = 'email' | 'code' | 'profile';
 
@@ -22,6 +23,8 @@ export const LoginModal: React.FC = () => {
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [resendIn, setResendIn] = useState(0);
+  // Address the user already confirmed despite a typo warning.
+  const [typoAccepted, setTypoAccepted] = useState<string | null>(null);
   const codeInputRef = useRef<HTMLInputElement>(null);
 
   // Reset whenever the modal opens.
@@ -92,9 +95,16 @@ export const LoginModal: React.FC = () => {
     }
   };
 
+  const typoSuggestion = emailInput.trim() && typoAccepted !== emailInput.trim() ? suggestEmailFix(emailInput) : null;
+
   const onEmailSubmit = (e: React.FormEvent) => {
     e.preventDefault();
-    if (emailInput.trim()) void sendCode();
+    if (!emailInput.trim()) return;
+    if (typoSuggestion) {
+      setError(null);
+      return; // ask first: "Did you mean …?"
+    }
+    void sendCode();
   };
 
   const onCodeSubmit = (e: React.FormEvent) => {
@@ -113,7 +123,7 @@ export const LoginModal: React.FC = () => {
   const header = {
     email: { icon: <Mail className="w-5 h-5" />, title: 'Sign in with your email', sub: "We'll email you a 6-digit code" },
     code: { icon: <KeyRound className="w-5 h-5" />, title: 'Check your email', sub: `Code sent to ${email}` },
-    profile: { icon: <UserRound className="w-5 h-5" />, title: 'Create your account', sub: 'Just a few details to get started' }
+    profile: { icon: <UserRound className="w-5 h-5" />, title: 'Create your account', sub: `New account for ${email}` }
   }[step];
 
   const inputClass =
@@ -169,10 +179,23 @@ export const LoginModal: React.FC = () => {
               />
               <p className="text-[11px] text-stone-500 mt-1.5">No password needed. New here? We'll set up your account.</p>
             </div>
+            {typoSuggestion && (
+              <div className="text-xs text-amber-200 bg-amber-500/10 border border-amber-500/30 rounded-xl px-3 py-2 space-y-1.5">
+                <p>Did you mean <strong>{typoSuggestion}</strong>?</p>
+                <div className="flex gap-3">
+                  <button type="button" className="font-bold text-emerald-400 hover:text-emerald-300" onClick={() => setEmailInput(typoSuggestion)}>
+                    Yes, use it
+                  </button>
+                  <button type="button" className="text-stone-400 hover:text-white" onClick={() => setTypoAccepted(emailInput.trim())}>
+                    No, keep {emailInput.trim()}
+                  </button>
+                </div>
+              </div>
+            )}
             {error && <p className="text-xs text-rose-400">{error}</p>}
             <button
               type="submit"
-              disabled={busy || !emailInput.trim()}
+              disabled={busy || !emailInput.trim() || !!typoSuggestion}
               className="w-full bg-emerald-600 hover:bg-emerald-500 disabled:opacity-50 text-white font-bold py-2.5 rounded-xl text-sm flex items-center justify-center gap-2"
             >
               {busy && <Loader2 className="w-4 h-4 animate-spin" />}

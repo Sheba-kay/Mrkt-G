@@ -1,6 +1,7 @@
 import React from 'react';
 import { Scale, X, ArrowRight, Trash2 } from 'lucide-react';
 import { useMarketplace } from '../context/MarketplaceContext';
+import { SmartImage } from './ui/SmartImage';
 
 export const ComparisonBar: React.FC = () => {
   const { comparedCattleIds, listings, removeCompare, clearCompare, setIsComparisonModalOpen } = useMarketplace();
@@ -23,11 +24,7 @@ export const ComparisonBar: React.FC = () => {
               key={c.id}
               className="relative flex-shrink-0 bg-stone-800 rounded-lg p-1 pr-1.5 sm:pr-2 flex items-center gap-1 sm:gap-1.5 border border-stone-700 max-w-[120px]"
             >
-              <img
-                src={c.photos?.[0] || ''}
-                alt={c.title}
-                className="w-6 h-6 sm:w-7 sm:h-7 rounded-md object-cover flex-shrink-0"
-              />
+              <SmartImage src={c.photos?.[0]} alt={c.title} width={28} tone="dark" wrapperClassName="w-6 h-6 sm:w-7 sm:h-7 rounded-md flex-shrink-0" />
               <span className="text-[10px] sm:text-xs font-semibold text-stone-200 truncate">
                 {c.breed.split(' ')[0]} {c.type}
               </span>

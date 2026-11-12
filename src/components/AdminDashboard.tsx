@@ -16,8 +16,10 @@ import {
   Download
 } from 'lucide-react';
 import { useMarketplace } from '../context/MarketplaceContext';
+import { SmartImage } from './ui/SmartImage';
 import { formatCurrency, formatRelativeTime } from '../utils/formatters';
 import { reportsApi } from '../api/reportsApi';
+import { AdminUsersPanel } from './AdminUsersPanel';
 import type { AdminStats } from '../types';
 
 const DbSchemaModal = lazy(() => import('./DbSchemaModal').then(m => ({ default: m.DbSchemaModal })));
@@ -36,7 +38,7 @@ export const AdminDashboard: React.FC = () => {
     dataSource
   } = useMarketplace();
 
-  const [activeTab, setActiveTab] = useState<'reports' | 'listings' | 'verifications'>('reports');
+  const [activeTab, setActiveTab] = useState<'reports' | 'listings' | 'verifications' | 'users'>('reports');
   const [isDbModalOpen, setIsDbModalOpen] = useState(false);
 
   const pendingReports = (reports || []).filter(r => r.status === 'pending');
@@ -155,7 +157,7 @@ export const AdminDashboard: React.FC = () => {
 
       {/* Main Admin Tab Section */}
       <div className="bg-stone-900 border border-stone-800 rounded-3xl p-6 sm:p-8 shadow-xl space-y-6">
-        <div className="flex items-center gap-2 border-b border-stone-800 pb-4">
+        <div className="flex items-center gap-2 flex-wrap border-b border-stone-800 pb-4">
           <button
             onClick={() => setActiveTab('reports')}
             className={`px-4 py-2 rounded-xl text-xs font-bold transition ${
@@ -176,7 +178,20 @@ export const AdminDashboard: React.FC = () => {
           >
             All Live Listings Overseer ({listings.length})
           </button>
+          <button
+            onClick={() => setActiveTab('users')}
+            className={`px-4 py-2 rounded-xl text-xs font-bold transition ${
+              activeTab === 'users'
+                ? 'bg-emerald-600 text-white'
+                : 'bg-stone-950 text-stone-400 hover:text-white border border-stone-800'
+            }`}
+          >
+            User Accounts
+          </button>
         </div>
+
+        {/* Tab: Account management */}
+        {activeTab === 'users' && <AdminUsersPanel />}
 
         {/* Tab 1: Moderation Reports */}
         {activeTab === 'reports' && (
@@ -283,11 +298,7 @@ export const AdminDashboard: React.FC = () => {
                 className="p-4 rounded-2xl bg-stone-950 border border-stone-800 flex items-center justify-between gap-4 text-xs"
               >
                 <div className="flex items-center gap-3 min-w-0">
-                  <img
-                    src={c.photos[0]}
-                    alt={c.title}
-                    className="w-12 h-12 rounded-xl object-cover"
-                  />
+                  <SmartImage src={c.photos?.[0]} alt={c.title} width={48} tone="dark" wrapperClassName="w-12 h-12 rounded-xl" />
                   <div className="min-w-0">
                     <h4 className="font-bold text-white truncate">{c.title}</h4>
                     <p className="text-stone-400 text-[11px]">{c.district} • {c.seller.name}</p>

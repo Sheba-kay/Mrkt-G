@@ -14,16 +14,8 @@ import {
   Check
 } from 'lucide-react';
 import { useMarketplace } from '../context/MarketplaceContext';
+import { Avatar } from './ui/Avatar';
 import { formatCurrency, formatRelativeTime } from '../utils/formatters';
-
-const Avatar: React.FC<{ src?: string; name: string; className?: string }> = ({ src, name, className = '' }) =>
-  src ? (
-    <img src={src} alt={name} className={`rounded-full object-cover flex-shrink-0 ${className}`} />
-  ) : (
-    <span className={`rounded-full bg-emerald-800 text-white font-bold flex items-center justify-center flex-shrink-0 ${className}`}>
-      {name.split(/\s+/).map(w => w[0]).join('').slice(0, 2).toUpperCase()}
-    </span>
-  );
 
 export const ChatModal: React.FC = () => {
   const {

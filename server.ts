@@ -19,6 +19,7 @@ import { purgeExpiredAuthRows } from './src/server/authRepo.ts';
 import { rateLimit, purgeExpiredRateLimits } from './src/server/rateLimit.ts';
 import { inboxRouter } from './src/server/inboxRoutes.ts';
 import { photosRouter, purgeOrphanedPhotos } from './src/server/photoStore.ts';
+import { adminUsersRouter } from './src/server/adminUsers.ts';
 
 
 const app = express();
@@ -218,6 +219,7 @@ app.use('/api', listingsRouter);
 app.use('/api', reportsRouter);
 app.use('/api', inboxRouter);
 app.use('/api', photosRouter);
+app.use('/api', adminUsersRouter);
 
 // API 1: AI Cattle Weight, Conformation & Biometric Estimation
 app.post('/api/ai/estimate-weight', async (req, res) => {

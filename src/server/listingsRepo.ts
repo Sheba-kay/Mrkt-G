@@ -19,6 +19,7 @@ export function mapUser(u: any): User {
     verificationStatus: u.verification_status,
     verifiedPhone: !!u.verified_phone,
     verifiedEmail: !!u.verified_email,
+    suspended: !!u.suspended_at,
     verifiedId: !!u.verified_id,
     avatar: u.avatar_url || '',
     location: u.location,
@@ -74,7 +75,7 @@ function mapListing(row: any): CattleListing {
 // Listing columns plus the seller (without password hash) and ordered photo URLs.
 const LISTING_SELECT = `
   SELECT l.*,
-         to_jsonb(u) - 'password_hash' - 'email' AS seller, -- sign-in email stays private
+         to_jsonb(u) - 'password_hash' - 'email' - 'suspended_reason' AS seller, -- sign-in email stays private
          COALESCE(
            (SELECT json_agg(p.photo_url ORDER BY p.display_order, p.created_at)
               FROM cattle_photos p WHERE p.cattle_id = l.id),
@@ -129,7 +130,8 @@ export type CounterName = keyof typeof COUNTER_COLUMNS;
 // ==============================================================================
 
 export async function listListings(): Promise<CattleListing[]> {
-  const { rows } = await pool().query(`${LISTING_SELECT} ORDER BY l.created_at DESC`);
+  // Listings of suspended accounts are hidden from the marketplace.
+  const { rows } = await pool().query(`${LISTING_SELECT} WHERE u.suspended_at IS NULL ORDER BY l.created_at DESC`);
   return rows.map(mapListing);
 }
 

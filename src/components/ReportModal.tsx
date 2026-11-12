@@ -1,6 +1,7 @@
 import React, { useState } from 'react';
 import { X, AlertTriangle, ShieldAlert } from 'lucide-react';
 import { useMarketplace } from '../context/MarketplaceContext';
+import { toast } from './ui/Toaster';
 
 export const ReportModal: React.FC = () => {
   const { isReportModalOpen, closeReportModal, reportTarget, submitReport } = useMarketplace();
@@ -13,7 +14,7 @@ export const ReportModal: React.FC = () => {
   const handleSubmit = (e: React.FormEvent) => {
     e.preventDefault();
     if (!details.trim()) {
-      alert('Please provide a brief explanation of the issue.');
+      toast.error('Please provide a brief explanation of the issue.');
       return;
     }
     submitReport({

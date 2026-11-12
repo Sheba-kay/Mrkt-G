@@ -12,6 +12,7 @@ import {
   MessageCircle
 } from 'lucide-react';
 import { useMarketplace } from '../context/MarketplaceContext';
+import { Avatar } from './ui/Avatar';
 import { MOCK_USERS } from '../data/mockData';
 import { CattleCard } from './CattleCard';
 import { formatRelativeTime } from '../utils/formatters';
@@ -60,11 +61,7 @@ export const SellerProfileModal: React.FC = () => {
         <div className="p-6 bg-gradient-to-r from-stone-950 via-stone-900 to-stone-950 border-b border-stone-800">
           <div className="flex flex-col sm:flex-row items-start sm:items-center justify-between gap-5">
             <div className="flex items-center gap-4">
-              <img
-                src={seller.avatar}
-                alt={seller.name}
-                className="w-20 h-20 rounded-3xl object-cover border-2 border-amber-500 shadow-xl"
-              />
+              <Avatar src={seller.avatar} name={seller.name} className="w-20 h-20 border-2 border-amber-500 shadow-xl text-xl" />
               <div>
                 <div className="flex items-center gap-2 flex-wrap">
                   <h2 className="text-xl font-bold text-white">{seller.name}</h2>
@@ -192,11 +189,7 @@ export const SellerProfileModal: React.FC = () => {
                   >
                     <div className="flex items-center justify-between">
                       <div className="flex items-center gap-2.5">
-                        <img
-                          src={rev.reviewerAvatar}
-                          alt={rev.reviewerName}
-                          className="w-8 h-8 rounded-full object-cover border border-stone-700"
-                        />
+                        <Avatar src={rev.reviewerAvatar} name={rev.reviewerName} className="w-8 h-8 border border-stone-700 text-[10px]" />
                         <div>
                           <span className="font-bold text-white block">{rev.reviewerName}</span>
                           <span className="text-[10px] text-stone-400">{rev.reviewerRole}</span>

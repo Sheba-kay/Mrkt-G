@@ -12,6 +12,10 @@ import {
 import { CattleListing } from '../types';
 import { useMarketplace } from '../context/MarketplaceContext';
 import { formatCurrency, formatAge } from '../utils/formatters';
+import { SmartImage } from './ui/SmartImage';
+import { Avatar } from './ui/Avatar';
+
+const photoCount = (n: number) => `${n} ${n === 1 ? 'Photo' : 'Photos'}`;
 
 interface CattleCardProps {
   cattle: CattleListing;
@@ -41,11 +45,12 @@ export const CattleCard: React.FC<CattleCardProps> = ({ cattle, viewMode = 'grid
           onClick={() => openCattleDetail(cattle.id)}
           className="relative w-full md:w-60 h-48 md:h-auto rounded-xl overflow-hidden cursor-pointer flex-shrink-0 bg-stone-100 border border-stone-200"
         >
-          <img
-            src={cattle.photos[0] || 'https://images.unsplash.com/photo-1546445317-29f4545e9d53?auto=format&fit=crop&w=800&q=80'}
+          <SmartImage
+            src={cattle.photos[0]}
             alt={cattle.title}
-            className="w-full h-full object-cover group-hover:scale-105 transition duration-500"
-            loading="lazy"
+            width={360}
+            wrapperClassName="absolute inset-0"
+            className="group-hover:scale-105 transition-transform duration-500"
           />
           {cattle.featured && (
             <span className="absolute top-2.5 left-2.5 bg-amber-600 text-white text-[10px] font-bold px-2 py-0.5 rounded-full flex items-center gap-1 shadow-xs">
@@ -60,7 +65,7 @@ export const CattleCard: React.FC<CattleCardProps> = ({ cattle, viewMode = 'grid
             </div>
           )}
           <span className="absolute bottom-2.5 right-2.5 bg-stone-900/80 text-white text-[10px] font-medium px-2 py-0.5 rounded-md backdrop-blur-xs">
-            {cattle.photos?.length || 0} Photos
+            {photoCount(cattle.photos?.length || 0)}
           </span>
         </div>
 
@@ -162,11 +167,7 @@ export const CattleCard: React.FC<CattleCardProps> = ({ cattle, viewMode = 'grid
                 onClick={() => openSellerProfile(cattle.seller.id)}
                 className="flex items-center gap-1.5 text-xs text-stone-700 hover:text-emerald-800 transition"
               >
-                <img
-                  src={cattle.seller.avatar}
-                  alt={cattle.seller.name}
-                  className="w-4 h-4 rounded-full object-cover border border-stone-200"
-                />
+                <Avatar src={cattle.seller.avatar} name={cattle.seller.name} className="w-5 h-5 text-[8px]" />
                 <span className="font-normal truncate max-w-[120px] text-xs">{cattle.seller.name}</span>
                 {cattle.seller.verificationStatus === 'verified' && (
                   <ShieldCheck className="w-3.5 h-3.5 text-emerald-600" />
@@ -215,16 +216,23 @@ export const CattleCard: React.FC<CattleCardProps> = ({ cattle, viewMode = 'grid
     <div className="bg-white border border-stone-200/90 hover:border-emerald-600/60 rounded-2xl overflow-hidden shadow-xs hover:shadow-md transition-all duration-200 flex flex-col group">
       {/* Top Image Container */}
       <div className="relative aspect-[4/3] bg-stone-100 overflow-hidden cursor-pointer">
-        <img
-          src={cattle.photos[0] || 'https://images.unsplash.com/photo-1546445317-29f4545e9d53?auto=format&fit=crop&w=800&q=80'}
-          alt={cattle.title}
+        <button
+          type="button"
           onClick={() => openCattleDetail(cattle.id)}
-          className="w-full h-full object-cover group-hover:scale-105 transition duration-500"
-          loading="lazy"
-        />
+          aria-label={`View ${cattle.title}`}
+          className="absolute inset-0 focus:outline-none focus-visible:ring-4 focus-visible:ring-inset focus-visible:ring-emerald-500/60"
+        >
+          <SmartImage
+            src={cattle.photos[0]}
+            alt={cattle.title}
+            width={360}
+            wrapperClassName="absolute inset-0"
+            className="group-hover:scale-105 transition-transform duration-500"
+          />
+        </button>
 
         {/* Top Badges */}
-        <div className="absolute top-3 left-3 flex flex-col gap-1.5 z-10">
+        <div className="pointer-events-none absolute top-3 left-3 flex flex-col gap-1.5 z-10">
           <span className="bg-white/90 backdrop-blur-md text-emerald-900 text-xs font-semibold px-2.5 py-0.5 rounded-full border border-emerald-100 shadow-xs">
             {cattle.type}
           </span>
@@ -243,6 +251,8 @@ export const CattleCard: React.FC<CattleCardProps> = ({ cattle, viewMode = 'grid
               toggleCompare(cattle.id);
             }}
             title={isCompared ? "Remove from comparison" : "Compare"}
+            aria-label={isCompared ? 'Remove from comparison' : 'Add to comparison'}
+            aria-pressed={isCompared}
             className={`p-2 rounded-full backdrop-blur-md transition border ${
               isCompared
                 ? 'bg-amber-600 text-white border-amber-600 shadow-xs'
@@ -258,6 +268,8 @@ export const CattleCard: React.FC<CattleCardProps> = ({ cattle, viewMode = 'grid
               toggleFavorite(cattle.id);
             }}
             title={isFavorited ? "Remove from favorites" : "Save favorite"}
+            aria-label={isFavorited ? 'Remove from favourites' : 'Save to favourites'}
+            aria-pressed={isFavorited}
             className={`p-2 rounded-full backdrop-blur-md transition border ${
               isFavorited
                 ? 'bg-rose-500 text-white border-rose-500 shadow-xs'
@@ -270,7 +282,7 @@ export const CattleCard: React.FC<CattleCardProps> = ({ cattle, viewMode = 'grid
 
         {/* Sold Overlay */}
         {cattle.status === 'sold' && (
-          <div className="absolute inset-0 bg-stone-950/70 backdrop-blur-[2px] flex items-center justify-center z-20">
+          <div className="pointer-events-none absolute inset-0 bg-stone-950/70 backdrop-blur-[2px] flex items-center justify-center z-20">
             <span className="bg-rose-700 text-white font-bold px-3.5 py-1 rounded-full text-xs tracking-wider uppercase shadow-xs">
               Sold / Transferred
             </span>
@@ -278,13 +290,13 @@ export const CattleCard: React.FC<CattleCardProps> = ({ cattle, viewMode = 'grid
         )}
 
         {/* Bottom overlay: Location & Photos count */}
-        <div className="absolute bottom-0 inset-x-0 bg-gradient-to-t from-stone-950/80 via-stone-950/40 to-transparent p-3 flex items-center justify-between text-xs text-white">
+        <div className="pointer-events-none absolute bottom-0 inset-x-0 bg-gradient-to-t from-stone-950/80 via-stone-950/40 to-transparent p-3 flex items-center justify-between text-xs text-white">
           <span className="flex items-center gap-1 truncate text-xs font-medium drop-shadow-xs">
             <MapPin className="w-3.5 h-3.5 text-amber-300" />
             {cattle.district}
           </span>
           <span className="text-[10px] bg-stone-900/80 px-2 py-0.5 rounded-md backdrop-blur-xs text-stone-200">
-            {cattle.photos?.length || 0} Photos
+            {photoCount(cattle.photos?.length || 0)}
           </span>
         </div>
       </div>
@@ -356,12 +368,8 @@ export const CattleCard: React.FC<CattleCardProps> = ({ cattle, viewMode = 'grid
               onClick={() => openSellerProfile(cattle.seller.id)}
               className="flex items-center gap-1.5 text-left text-xs text-stone-700 hover:text-emerald-800 transition truncate"
             >
-              <img
-                src={cattle.seller.avatar}
-                alt={cattle.seller.name}
-                className="w-4 h-4 rounded-full object-cover border border-stone-200"
-              />
-              <span className="truncate text-xs font-light text-stone-700 max-w-[85px]">{cattle.seller.name.split(' ')[0]}</span>
+              <Avatar src={cattle.seller.avatar} name={cattle.seller.name} className="w-5 h-5 text-[8px]" />
+              <span className="truncate text-xs font-light text-stone-700 max-w-[110px]" title={cattle.seller.name}>{cattle.seller.name}</span>
               {cattle.seller.verificationStatus === 'verified' && (
                 <ShieldCheck className="w-3.5 h-3.5 text-emerald-600 flex-shrink-0" />
               )}
@@ -372,6 +380,7 @@ export const CattleCard: React.FC<CattleCardProps> = ({ cattle, viewMode = 'grid
                 onClick={() => startConversationWithSeller(cattle.id)}
                 className="bg-emerald-800 hover:bg-emerald-700 text-white p-1.5 rounded-lg transition shadow-xs"
                 title="Chat with Seller"
+                aria-label={`Chat with ${cattle.seller.name}`}
               >
                 <MessageCircle className="w-3.5 h-3.5" />
               </button>

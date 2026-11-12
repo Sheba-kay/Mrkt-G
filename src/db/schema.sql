@@ -626,3 +626,11 @@ CREATE TABLE IF NOT EXISTS photo_blobs (
 
 CREATE INDEX IF NOT EXISTS idx_photo_blobs_created ON photo_blobs(created_at);
 CREATE INDEX IF NOT EXISTS idx_cattle_photos_url ON cattle_photos(photo_url);
+
+-- ==============================================================================
+-- ACCOUNT SUSPENSION — mirrors migrations/006_account_suspension.sql
+-- ==============================================================================
+
+ALTER TABLE users ADD COLUMN IF NOT EXISTS suspended_at TIMESTAMPTZ;
+ALTER TABLE users ADD COLUMN IF NOT EXISTS suspended_reason VARCHAR(500);
+CREATE INDEX IF NOT EXISTS idx_users_created ON users(created_at DESC);

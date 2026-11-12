@@ -21,6 +21,7 @@ import {
   Database
 } from 'lucide-react';
 import { useMarketplace, unreadFor } from '../context/MarketplaceContext';
+import { Avatar } from './ui/Avatar';
 import { formatRelativeTime } from '../utils/formatters';
 
 export const Header: React.FC = () => {
@@ -55,7 +56,6 @@ export const Header: React.FC = () => {
   } = useMarketplace();
 
   const isSignedOut = dataSource === 'database' && !authUser;
-  const initials = currentUser.name.split(/\s+/).map(w => w[0]).join('').slice(0, 2).toUpperCase();
 
   const [isNotifOpen, setIsNotifOpen] = useState(false);
   const [isUserMenuOpen, setIsUserMenuOpen] = useState(false);
@@ -344,17 +344,7 @@ export const Header: React.FC = () => {
               onClick={() => setIsUserMenuOpen(!isUserMenuOpen)}
               className="flex items-center space-x-1.5 sm:space-x-2 bg-stone-100 hover:bg-stone-200/80 border border-stone-200 rounded-xl px-2 sm:px-2.5 py-1.5 transition"
             >
-              {currentUser.avatar ? (
-                <img
-                  src={currentUser.avatar}
-                  alt={currentUser.name}
-                  className="w-6 h-6 rounded-full object-cover border border-emerald-600/40 flex-shrink-0"
-                />
-              ) : (
-                <span className="w-6 h-6 rounded-full bg-emerald-800 text-white text-[10px] font-bold flex items-center justify-center flex-shrink-0">
-                  {initials}
-                </span>
-              )}
+              <Avatar src={currentUser.avatar} name={currentUser.name} className="w-6 h-6 border border-emerald-600/40 flex-shrink-0 text-[10px]" />
               <div className="text-left hidden md:block">
                 <span className="text-xs font-bold text-stone-900 block leading-tight truncate max-w-[80px]">
                   {currentUser.name.split(' ')[0]}

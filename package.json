@@ -11,7 +11,8 @@
     "clean": "rm -rf dist server.js",
     "lint": "tsc --noEmit",
     "db:migrate": "tsx scripts/migrate.ts",
-    "db:seed-dev": "tsx scripts/seed-dev-data.ts"
+    "db:seed-dev": "tsx scripts/seed-dev-data.ts",
+    "admin:create": "tsx scripts/make-admin.ts"
   },
   "dependencies": {
     "@google/genai": "^2.4.0",

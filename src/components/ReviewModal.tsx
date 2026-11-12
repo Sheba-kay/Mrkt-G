@@ -1,6 +1,7 @@
 import React, { useState } from 'react';
 import { X, Star, ShieldCheck, CheckCircle } from 'lucide-react';
 import { useMarketplace } from '../context/MarketplaceContext';
+import { toast } from './ui/Toaster';
 
 export const ReviewModal: React.FC = () => {
   const { isReviewModalOpen, closeReviewModal, reviewTarget, addReview } = useMarketplace();
@@ -14,7 +15,7 @@ export const ReviewModal: React.FC = () => {
   const handleSubmit = (e: React.FormEvent) => {
     e.preventDefault();
     if (!comment.trim()) {
-      alert('Please add a short comment describing your cattle purchase experience.');
+      toast.error('Please add a short comment describing your cattle purchase experience.');
       return;
     }
     addReview(

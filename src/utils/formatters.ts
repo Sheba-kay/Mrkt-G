@@ -26,6 +26,7 @@ export function formatAge(years: number, months?: number): string {
   if (years === 0 && months) {
     return `${months} ${months === 1 ? 'Month' : 'Months'}`;
   }
+  if (years === 0) return 'Under 1 year';
   if (months && months > 0) {
     return `${years}y ${months}m`;
   }

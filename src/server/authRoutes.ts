@@ -122,6 +122,9 @@ authRouter.post('/auth/verify-otp', verifyOtpLimiter, async (req, res) => {
     }
 
     let user = await findUserByEmail(email);
+    if (user?.suspended) {
+      return res.status(403).json({ error: 'This account has been suspended. Contact the marketplace team for help.' });
+    }
     if (!user) {
       if (!req.body?.profile) return res.json({ status: 'profile_required' });
       const { profile, errors } = parseProfile(req.body.profile);

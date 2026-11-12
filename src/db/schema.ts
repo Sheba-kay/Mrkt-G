@@ -167,6 +167,8 @@ export const users = pgTable(
     verificationStatus: verificationStatusEnum('verification_status').default('unverified').notNull(),
     verifiedPhone: boolean('verified_phone').default(false).notNull(),
     verifiedEmail: boolean('verified_email').default(false).notNull(),
+    suspendedAt: timestamp('suspended_at', { withTimezone: true }),
+    suspendedReason: varchar('suspended_reason', { length: 500 }),
     verifiedId: boolean('verified_id').default(false).notNull(),
     avatarUrl: text('avatar_url'),
     location: varchar('location', { length: 255 }).notNull(),

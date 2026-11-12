@@ -17,6 +17,8 @@ import {
   Star
 } from 'lucide-react';
 import { useMarketplace } from '../context/MarketplaceContext';
+import { SmartImage } from './ui/SmartImage';
+import { Avatar } from './ui/Avatar';
 import { formatCurrency, formatAge, formatRelativeTime } from '../utils/formatters';
 
 export const SellerDashboard: React.FC = () => {
@@ -59,11 +61,7 @@ export const SellerDashboard: React.FC = () => {
       {/* Top Banner / Farmer Identity */}
       <div className="bg-gradient-to-r from-stone-900 via-stone-900 to-stone-950 border border-stone-800 rounded-3xl p-6 sm:p-8 shadow-xl flex flex-col md:flex-row items-start md:items-center justify-between gap-6">
         <div className="flex items-center gap-4">
-          <img
-            src={currentUser.avatar}
-            alt={currentUser.name}
-            className="w-16 h-16 sm:w-20 sm:h-20 rounded-3xl object-cover border-2 border-amber-500 shadow-xl"
-          />
+          <Avatar src={currentUser.avatar} name={currentUser.name} className="w-16 h-16 sm:w-20 sm:h-20 border-2 border-amber-500 shadow-xl text-xl" />
           <div>
             <div className="flex items-center gap-2 flex-wrap">
               <h1 className="text-xl sm:text-2xl font-black text-white">{currentUser.name}</h1>
@@ -189,11 +187,7 @@ export const SellerDashboard: React.FC = () => {
                   onClick={() => openCattleDetail(c.id)}
                   className="flex items-center gap-4 cursor-pointer group flex-1 min-w-0"
                 >
-                  <img
-                    src={c.photos[0]}
-                    alt={c.title}
-                    className="w-16 h-16 rounded-2xl object-cover border border-stone-800 group-hover:border-amber-500/60"
-                  />
+                  <SmartImage src={c.photos?.[0]} alt={c.title} width={64} tone="dark" wrapperClassName="w-16 h-16 rounded-2xl border border-stone-800 group-hover:border-amber-500/60" />
                   <div className="min-w-0">
                     <div className="flex items-center gap-2 mb-1">
                       <span className="text-[10px] font-bold text-amber-400 bg-amber-500/10 px-2 py-0.5 rounded border border-amber-500/20">

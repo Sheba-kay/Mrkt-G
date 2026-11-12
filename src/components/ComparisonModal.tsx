@@ -12,6 +12,7 @@ import {
   ArrowRight
 } from 'lucide-react';
 import { useMarketplace } from '../context/MarketplaceContext';
+import { SmartImage } from './ui/SmartImage';
 import { formatCurrency, formatAge } from '../utils/formatters';
 
 export const ComparisonModal: React.FC = () => {
@@ -101,11 +102,7 @@ export const ComparisonModal: React.FC = () => {
                     >
                       <div className="flex flex-col gap-2">
                         <div className="relative aspect-video rounded-xl overflow-hidden bg-stone-900">
-                          <img
-                            src={c.photos[0]}
-                            alt={c.title}
-                            className="w-full h-full object-cover"
-                          />
+                          <SmartImage src={c.photos?.[0]} alt={c.title} width={240} tone="dark" wrapperClassName="w-full h-full" />
                           <button
                             onClick={() => removeCompare(c.id)}
                             className="absolute top-1.5 right-1.5 p-1 rounded-full bg-stone-950/80 text-stone-400 hover:text-rose-400"

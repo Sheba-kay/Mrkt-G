@@ -15,6 +15,8 @@ import { SavedSearchesModal } from './components/SavedSearchesModal';
 import { BreedDirectoryModal } from './components/BreedDirectoryModal';
 import { HowItWorksModal } from './components/HowItWorksModal';
 import { LoginModal } from './components/LoginModal';
+import { Toaster } from './components/ui/Toaster';
+import { SmartImage } from './components/ui/SmartImage';
 import type { UserRole } from './types';
 import { Loader2 } from 'lucide-react';
 
@@ -220,18 +222,17 @@ const MarketplaceContent: React.FC = () => {
                             : 'bg-white text-stone-700 border-stone-200 hover:border-stone-300 hover:bg-stone-50'
                         }`}
                       >
-                        <span className="text-sm"></span>
                         <span>{cat.label}</span>
                       </button>
                     );
                   })}
 
-                  <div className="h-5 w-px bg-stone-200 mx-1 flex-shrink-0" />
+                  <div className="md:hidden h-5 w-px bg-stone-200 mx-1 flex-shrink-0" />
 
-                  {/* Breed quick guides button */}
+                  {/* Quick links (desktop has these in the header) */}
                   <button
                     onClick={() => setIsBreedsModalOpen(true)}
-                    className="px-3.5 py-2 rounded-xl text-xs font-semibold flex items-center gap-1.5 flex-shrink-0 bg-stone-100 border border-stone-200 text-stone-700 hover:bg-stone-200 transition shadow-2xs"
+                    className="md:hidden px-3.5 py-2 rounded-xl text-xs font-semibold flex items-center gap-1.5 flex-shrink-0 bg-stone-100 border border-stone-200 text-stone-700 hover:bg-stone-200 transition shadow-2xs"
                   >
                     <Sparkles className="w-3.5 h-3.5 text-stone-500" />
                     <span>Breed Matrix</span>
@@ -240,7 +241,7 @@ const MarketplaceContent: React.FC = () => {
                   {/* AI Weight Estimator quick tab */}
                   <button
                     onClick={() => setActiveTab('ai-estimator')}
-                    className="px-3.5 py-2 rounded-xl text-xs font-bold flex items-center gap-1.5 flex-shrink-0 bg-amber-500 hover:bg-amber-400 text-stone-950 transition shadow-xs"
+                    className="md:hidden px-3.5 py-2 rounded-xl text-xs font-bold flex items-center gap-1.5 flex-shrink-0 bg-amber-500 hover:bg-amber-400 text-stone-950 transition shadow-xs"
                   >
                     <Sparkles className="w-3.5 h-3.5 text-stone-950" />
                     <span>AI Weight Estimator</span>
@@ -249,7 +250,7 @@ const MarketplaceContent: React.FC = () => {
                   {/* Market Intelligence quick tab */}
                   <button
                     onClick={() => setActiveTab('market-intelligence')}
-                    className="px-3.5 py-2 rounded-xl text-xs font-bold flex items-center gap-1.5 flex-shrink-0 bg-emerald-800 hover:bg-emerald-700 text-white transition shadow-xs"
+                    className="md:hidden px-3.5 py-2 rounded-xl text-xs font-bold flex items-center gap-1.5 flex-shrink-0 bg-emerald-800 hover:bg-emerald-700 text-white transition shadow-xs"
                   >
                     <TrendingUp className="w-3.5 h-3.5 text-emerald-300" />
                     <span>Price Index & Trends</span>
@@ -348,9 +349,45 @@ const MarketplaceContent: React.FC = () => {
 
                   {/* Listings Container */}
                   {dataSource === 'loading' ? (
-                    <div className="bg-white border border-stone-200 rounded-3xl p-12 text-center shadow-xs">
-                      <div className="w-8 h-8 border-2 border-emerald-600 border-t-transparent rounded-full animate-spin mx-auto" />
-                      <p className="text-sm text-stone-500 mt-4">Loading livestock listings…</p>
+                    <div className="grid grid-cols-1 sm:grid-cols-2 xl:grid-cols-3 gap-5" aria-busy="true" aria-label="Loading listings">
+                      {Array.from({ length: 6 }).map((_, i) => (
+                        <div key={i} className="bg-white border border-stone-200 rounded-2xl overflow-hidden shadow-xs">
+                          <div className="aspect-[4/3] bg-stone-200/70 animate-pulse" />
+                          <div className="p-3.5 space-y-2.5">
+                            <div className="h-3 w-1/3 bg-stone-200 rounded animate-pulse" />
+                            <div className="h-4 w-3/4 bg-stone-200 rounded animate-pulse" />
+                            <div className="h-3 w-1/2 bg-stone-200 rounded animate-pulse" />
+                            <div className="h-5 w-2/5 bg-stone-200 rounded animate-pulse mt-4" />
+                          </div>
+                        </div>
+                      ))}
+                    </div>
+                  ) : listings.length === 0 ? (
+                    <div className="bg-white border border-stone-200 rounded-3xl p-12 text-center space-y-4 shadow-xs">
+                      <div className="w-16 h-16 rounded-2xl bg-emerald-50 border border-emerald-200/80 flex items-center justify-center text-3xl mx-auto">
+                        🐄
+                      </div>
+                      <div>
+                        <h3 className="text-base font-semibold text-stone-900">No cattle listed yet</h3>
+                        <p className="text-xs text-stone-500 font-light mt-1.5 max-w-md mx-auto">
+                          Be the first to list your animals, or save an alert and we'll tell you as soon as cattle are posted.
+                        </p>
+                      </div>
+                      <div className="flex items-center justify-center gap-3 pt-2 flex-wrap">
+                        <button
+                          onClick={() => setActiveTab('sell')}
+                          className="bg-emerald-800 hover:bg-emerald-700 text-white text-xs font-semibold px-4 py-2.5 rounded-xl shadow-xs transition"
+                        >
+                          List your cattle
+                        </button>
+                        <button
+                          onClick={() => saveCurrentSearch('All new cattle')}
+                          className="bg-stone-100 hover:bg-stone-200 text-stone-800 text-xs font-semibold px-4 py-2.5 rounded-xl border border-stone-200 flex items-center gap-2 transition"
+                        >
+                          <Bell className="w-3.5 h-3.5" />
+                          <span>Alert me</span>
+                        </button>
+                      </div>
                     </div>
                   ) : filteredListings.length === 0 ? (
                     <div className="bg-white border border-stone-200 rounded-3xl p-12 text-center space-y-4 shadow-xs">
@@ -488,10 +525,10 @@ const MarketplaceContent: React.FC = () => {
                       className="p-4 sm:p-5 hover:bg-stone-50 cursor-pointer transition flex items-center justify-between gap-4 group"
                     >
                       <div className="flex items-center gap-4 min-w-0">
-                        <img
-                          src={conv.cattle.photo || 'https://images.unsplash.com/photo-1546445317-29f4545e9d53?auto=format&fit=crop&w=800&q=80'}
+                        <SmartImage
+                          src={conv.cattle.photo}
                           alt={conv.cattle.title}
-                          className="w-14 h-14 rounded-xl object-cover border border-stone-200 group-hover:border-emerald-600/60 transition"
+                          wrapperClassName="w-14 h-14 rounded-xl border border-stone-200 group-hover:border-emerald-600/60 transition flex-shrink-0"
                         />
                         <div className="min-w-0">
                           <div className="flex items-center gap-2">
@@ -557,6 +594,7 @@ const MarketplaceContent: React.FC = () => {
       <ReviewModal />
       <ReportModal />
       <LoginModal />
+      <Toaster />
       <SellerProfileModal />
       <SavedSearchesModal />
       <BreedDirectoryModal />

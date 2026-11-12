@@ -18,7 +18,7 @@ export const DB_TABLES_METADATA: DbTableInfo[] = [
     name: 'users',
     category: 'Core Commerce',
     description: 'Pastoralists, commercial ranchers, butcher traders, and admins. Sign in by emailed code; phone is a contact number',
-    columnsCount: 23,
+    columnsCount: 25,
     primaryKey: 'id (VARCHAR)',
     indexesCount: 6,
     foreignKeys: []
