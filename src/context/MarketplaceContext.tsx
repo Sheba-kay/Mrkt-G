@@ -2,7 +2,7 @@ import React, { createContext, useContext, useState, useEffect, useRef, useCallb
 import confetti from 'canvas-confetti';
 import { listingsApi, type ListingCounter } from '../api/listingsApi';
 import { reportsApi } from '../api/reportsApi';
-import { authApi } from '../api/authApi';
+import { authApi, type ProfileUpdate } from '../api/authApi';
 import { inboxApi, type Inbox } from '../api/inboxApi';
 import { toast } from '../components/ui/Toaster';
 import {
@@ -138,6 +138,16 @@ interface MarketplaceContextType {
   /** Roles the current account may view the app as. */
   availableRoles: UserRole[];
 
+  // Own profile & listing editing
+  isProfileModalOpen: boolean;
+  setIsProfileModalOpen: (open: boolean) => void;
+  /** Save profile changes; rejects with the server's message on failure. */
+  saveProfile: (update: ProfileUpdate) => Promise<void>;
+  editingListingId: string | null;
+  setEditingListingId: (id: string | null) => void;
+  /** Save listing edits; rejects with the server's message on failure. */
+  saveListingEdits: (id: string, updates: Partial<CattleListing>) => Promise<void>;
+
   // Saved Searches & Notifications
   saveCurrentSearch: (customTitle?: string) => void;
   deleteSavedSearch: (id: string) => void;
@@ -226,6 +236,8 @@ export const MarketplaceProvider: React.FC<{ children: React.ReactNode }> = ({ c
   const [currentRole, setRoleState] = useState<UserRole>('buyer');
   const [authUser, setAuthUser] = useState<User | null>(null);
   const [isLoginModalOpen, setIsLoginModalOpen] = useState(false);
+  const [isProfileModalOpen, setIsProfileModalOpen] = useState(false);
+  const [editingListingId, setEditingListingId] = useState<string | null>(null);
   const [loginReason, setLoginReason] = useState<string | null>(null);
   // Role the user was trying to switch to when we asked them to sign in.
   const pendingRoleRef = useRef<UserRole | null>(null);
@@ -334,6 +346,8 @@ export const MarketplaceProvider: React.FC<{ children: React.ReactNode }> = ({ c
   /** Close whichever dialog is on top. Returns false if none was open. */
   const closeTopDialog = (): boolean => {
     if (isLoginModalOpen) { setIsLoginModalOpen(false); setLoginReason(null); return true; }
+    if (isProfileModalOpen) { setIsProfileModalOpen(false); return true; }
+    if (editingListingId) return true; // EditListingModal handles Escape (unsaved-changes check)
     if (isReviewModalOpen) { setIsReviewModalOpen(false); return true; }
     if (isReportModalOpen) { setIsReportModalOpen(false); return true; }
     if (isDbModalOpen) { setIsDbModalOpen(false); return true; }
@@ -360,6 +374,7 @@ export const MarketplaceProvider: React.FC<{ children: React.ReactNode }> = ({ c
   // Stop the page behind a dialog from scrolling.
   const anyDialogOpen =
     !!selectedCattleId || !!selectedSellerId || !!activeChatConversationId || isLoginModalOpen || isReviewModalOpen ||
+    isProfileModalOpen || !!editingListingId ||
     isReportModalOpen || isDbModalOpen || isComparisonModalOpen || isSavedSearchesModalOpen || isBreedsModalOpen || isHowItWorksModalOpen;
   useEffect(() => {
     if (!anyDialogOpen) return;
@@ -1362,6 +1377,26 @@ export const MarketplaceProvider: React.FC<{ children: React.ReactNode }> = ({ c
     return newId;
   };
 
+  const saveProfile = async (update: ProfileUpdate) => {
+    if (!isLiveNow()) {
+      toast.info('Profiles can only be edited when connected to the marketplace.');
+      return;
+    }
+    const { user } = await authApi.updateProfile(update);
+    setAuthUser(user);
+    // Listings embed their seller: show the new name/photo everywhere.
+    setListings(prev => prev.map(c => (c.seller.id === user.id ? { ...c, seller: { ...c.seller, ...user } } : c)));
+  };
+
+  const saveListingEdits = async (id: string, updates: Partial<CattleListing>) => {
+    if (!isLiveNow()) {
+      setListings(prev => prev.map(c => (c.id === id ? { ...c, ...updates, updatedAt: new Date().toISOString() } : c)));
+      return;
+    }
+    const saved = await listingsApi.update(id, updates);
+    replaceListing(saved);
+  };
+
   const updateListing = (id: string, updates: Partial<CattleListing>) => {
     setListings(prev => prev.map(c => c.id === id ? { ...c, ...updates, updatedAt: new Date().toISOString() } : c));
     persistUpdate(id, updates);
@@ -1652,6 +1687,12 @@ export const MarketplaceProvider: React.FC<{ children: React.ReactNode }> = ({ c
         completeSignIn,
         signOut,
         availableRoles,
+        isProfileModalOpen,
+        setIsProfileModalOpen,
+        saveProfile,
+        editingListingId,
+        setEditingListingId,
+        saveListingEdits,
         saveCurrentSearch,
         deleteSavedSearch,
         toggleSavedSearchAlerts,

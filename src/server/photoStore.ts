@@ -55,12 +55,13 @@ export async function storeDataUrlPhotos(client: pg.PoolClient, photos: string[]
   return out;
 }
 
-/** Housekeeping: drop photos no listing uses any more (grace period for in-flight saves). */
+/** Housekeeping: drop photos no listing or profile uses any more (grace period for in-flight saves). */
 export async function purgeOrphanedPhotos(): Promise<number> {
   const res = await pool().query(
     `DELETE FROM photo_blobs b
       WHERE b.created_at < CURRENT_TIMESTAMP - INTERVAL '1 hour'
-        AND NOT EXISTS (SELECT 1 FROM cattle_photos p WHERE p.photo_url = '${PHOTO_URL_PREFIX}' || b.id)`
+        AND NOT EXISTS (SELECT 1 FROM cattle_photos p WHERE p.photo_url = '${PHOTO_URL_PREFIX}' || b.id)
+        AND NOT EXISTS (SELECT 1 FROM users u WHERE u.avatar_url = '${PHOTO_URL_PREFIX}' || b.id)`
   );
   return res.rowCount ?? 0;
 }

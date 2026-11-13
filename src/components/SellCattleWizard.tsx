@@ -20,6 +20,8 @@ import { CattleType, CattleSex } from '../types';
 import { DISTRICTS } from '../data/mockData';
 import { BREEDS_DATA } from '../data/breedsData';
 import { formatCurrency, formatAge } from '../utils/formatters';
+import { PhotoManager } from './ui/PhotoManager';
+import { toast } from './ui/Toaster';
 
 const PRESET_PHOTOS = [
   'https://images.unsplash.com/photo-1546445317-29f4545e9d53?auto=format&fit=crop&w=1200&q=80',
@@ -30,7 +32,9 @@ const PRESET_PHOTOS = [
 ];
 
 export const SellCattleWizard: React.FC = () => {
-  const { createListing, setActiveTab, openCattleDetail, currency } = useMarketplace();
+  const { createListing, setActiveTab, openCattleDetail, currency, dataSource } = useMarketplace();
+  // Stock photos are only for the offline demo; real listings must show the real animal.
+  const isDemo = dataSource === 'offline';
 
   const [currentStep, setCurrentStep] = useState<number>(1);
 
@@ -62,7 +66,7 @@ export const SellCattleWizard: React.FC = () => {
   const [subcounty, setSubcounty] = useState<string>('Nyakashashara');
 
   // Media
-  const [photos, setPhotos] = useState<string[]>([PRESET_PHOTOS[0]]);
+  const [photos, setPhotos] = useState<string[]>(() => (dataSource === 'offline' ? [PRESET_PHOTOS[0]] : []));
   const [videoUrl, setVideoUrl] = useState<string>('');
 
   // Description & Health
@@ -86,6 +90,10 @@ export const SellCattleWizard: React.FC = () => {
     if (currentStep === 6 && !title.trim()) {
       setTitle(getGeneratedTitle());
     }
+    if (currentStep === 5 && !isDemo && photos.length === 0) {
+      toast.error('Add at least one photo of the animal before continuing.');
+      return;
+    }
     setCurrentStep(prev => Math.min(7, prev + 1));
   };
 
@@ -101,18 +109,6 @@ export const SellCattleWizard: React.FC = () => {
 
   const handleRemovePhoto = (index: number) => {
     setPhotos(prev => prev.filter((_, i) => i !== index));
-  };
-
-  const handlePhotoUploadSimulation = (e: React.ChangeEvent<HTMLInputElement>) => {
-    if (e.target.files && e.target.files[0]) {
-      const reader = new FileReader();
-      reader.onload = (uploadEvent) => {
-        if (uploadEvent.target?.result) {
-          setPhotos(prev => [uploadEvent.target!.result as string, ...prev]);
-        }
-      };
-      reader.readAsDataURL(e.target.files[0]);
-    }
   };
 
   const handleGenerateSmartDescription = () => {
@@ -138,7 +134,7 @@ export const SellCattleWizard: React.FC = () => {
       district,
       subcounty,
       distanceKm: 25,
-      photos: photos.length > 0 ? photos : [PRESET_PHOTOS[0]],
+      photos: photos.length > 0 || !isDemo ? photos : [PRESET_PHOTOS[0]],
       videoUrl: videoUrl.trim() || undefined,
       description,
       healthStatus,
@@ -580,50 +576,10 @@ export const SellCattleWizard: React.FC = () => {
               <p className="text-xs text-stone-400">High-clarity photographs increase buyer inquiries by over 300%</p>
             </div>
 
-            {/* Upload Box */}
-            <div className="border-2 border-dashed border-stone-700 hover:border-amber-500/60 rounded-3xl p-6 text-center bg-stone-950/60 transition">
-              <label className="cursor-pointer flex flex-col items-center gap-2">
-                <div className="w-12 h-12 rounded-2xl bg-stone-800 flex items-center justify-center text-amber-400">
-                  <Upload className="w-6 h-6" />
-                </div>
-                <span className="font-bold text-sm text-stone-200">Click to upload photos from device</span>
-                <span className="text-xs text-stone-400">Supports JPG, PNG, WebP (or select from curated livestock presets below)</span>
-                <input
-                  type="file"
-                  accept="image/*"
-                  onChange={handlePhotoUploadSimulation}
-                  className="hidden"
-                />
-              </label>
-            </div>
+            <PhotoManager photos={photos} onChange={setPhotos} />
 
-            {/* Selected Photos Grid */}
-            <div>
-              <label className="text-xs font-bold text-stone-300 block mb-2">
-                Listing Photos ({photos.length})
-              </label>
-              <div className="grid grid-cols-2 sm:grid-cols-4 gap-3">
-                {photos.map((url, idx) => (
-                  <div key={idx} className="relative aspect-video rounded-xl overflow-hidden bg-stone-950 border border-stone-800 group">
-                    <img src={url} alt="Cattle" className="w-full h-full object-cover" />
-                    {idx === 0 && (
-                      <span className="absolute top-1 left-1 bg-amber-500 text-stone-950 font-black text-[9px] px-1.5 py-0.5 rounded">
-                        Cover Photo
-                      </span>
-                    )}
-                    <button
-                      type="button"
-                      onClick={() => handleRemovePhoto(idx)}
-                      className="absolute top-1 right-1 p-1 rounded bg-stone-950/80 text-stone-400 hover:text-rose-400 opacity-0 group-hover:opacity-100 transition"
-                    >
-                      <Trash2 className="w-3.5 h-3.5" />
-                    </button>
-                  </div>
-                ))}
-              </div>
-            </div>
-
-            {/* Quick Livestock Photo Presets */}
+            {/* Stock photos: offline demo only */}
+            {isDemo && (
             <div>
               <label className="text-xs font-bold text-stone-400 block mb-2">
                 Or Add High-Definition Cattle Presets:
@@ -641,6 +597,7 @@ export const SellCattleWizard: React.FC = () => {
                 ))}
               </div>
             </div>
+            )}
 
             {/* Video URL */}
             <div>
@@ -740,7 +697,7 @@ export const SellCattleWizard: React.FC = () => {
             <div className="bg-stone-950 border border-stone-800 rounded-3xl overflow-hidden shadow-2xl">
               <div className="relative aspect-[16/9] sm:aspect-[21/9] bg-stone-900">
                 <img
-                  src={photos[0] || PRESET_PHOTOS[0]}
+                  src={photos[0] || (isDemo ? PRESET_PHOTOS[0] : '')}
                   alt="Preview"
                   className="w-full h-full object-cover"
                 />

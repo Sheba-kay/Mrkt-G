@@ -33,6 +33,7 @@ export const SellerDashboard: React.FC = () => {
     markAsSold,
     togglePauseListing,
     deleteListing,
+    setEditingListingId,
     currency
   } = useMarketplace();
 
@@ -254,6 +255,15 @@ export const SellerDashboard: React.FC = () => {
                       ✓ Sold
                     </span>
                   )}
+
+                  <button
+                    onClick={() => setEditingListingId(c.id)}
+                    title="Edit listing"
+                    aria-label={`Edit ${c.title}`}
+                    className="px-3 py-1.5 rounded-xl bg-stone-800 text-stone-200 hover:text-white hover:bg-stone-700 transition text-xs font-bold flex items-center gap-1.5"
+                  >
+                    <Edit2 className="w-3.5 h-3.5" /> Edit
+                  </button>
 
                   <button
                     onClick={() => togglePauseListing(c.id)}

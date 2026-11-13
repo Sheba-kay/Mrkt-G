@@ -10,6 +10,8 @@ import {
   markEmailVerified,
   createUser,
   upgradeToSeller,
+  updateProfile,
+  type ProfileUpdate,
   createSession,
   deleteSession,
   OtpThrottledError,
@@ -20,6 +22,7 @@ import {
 import { requireAuth, readSessionToken, setSessionCookie, clearSessionCookie } from './auth.ts';
 import { rateLimit } from './rateLimit.ts';
 import { handleDbError } from './db.ts';
+import { InvalidPhotoError } from './photoStore.ts';
 
 const IS_PRODUCTION = process.env.NODE_ENV === 'production';
 
@@ -157,6 +160,59 @@ authRouter.post('/auth/logout', async (req, res) => {
   if (token) await deleteSession(token).catch(() => {});
   clearSessionCookie(res);
   res.status(204).end();
+});
+
+/** Edit your own profile. Only the fields sent are changed. */
+authRouter.patch('/auth/me', requireAuth, async (req, res) => {
+  const body = req.body ?? {};
+  const update: ProfileUpdate = {};
+  const errors: string[] = [];
+  const optionalText = (key: string, max: number): string | null | undefined => {
+    const v = body[key];
+    if (v === undefined) return undefined;
+    if (v === null || (typeof v === 'string' && v.trim() === '')) return null;
+    if (typeof v !== 'string' || v.trim().length > max) {
+      errors.push(`${key} must be at most ${max} characters.`);
+      return undefined;
+    }
+    return v.trim();
+  };
+
+  if (body.name !== undefined) {
+    const name = typeof body.name === 'string' ? body.name.trim().replace(/\s+/g, ' ') : '';
+    if (name.length < 2 || name.length > 100) errors.push('Name must be 2-100 characters.');
+    else update.name = name;
+  }
+  if (body.phone !== undefined) {
+    const phone = parsePhone(body.phone);
+    if (!phone) errors.push('Enter a valid Ugandan mobile number, e.g. 0772 123456.');
+    else update.phone = phone;
+  }
+  if (body.district !== undefined) {
+    const district = typeof body.district === 'string' ? body.district.trim() : '';
+    if (district.length < 2 || district.length > 100) errors.push('Choose your district.');
+    else update.district = district;
+  }
+  const farmName = optionalText('farmName', 255);
+  if (farmName !== undefined) update.farmName = farmName;
+  const bio = optionalText('bio', 1000);
+  if (bio !== undefined) update.bio = bio;
+  if (body.avatar !== undefined) {
+    if (body.avatar === null) update.avatar = null;
+    else if (typeof body.avatar === 'string' && /^data:image\/[a-z+.-]+;base64,/.test(body.avatar) && body.avatar.length <= 4_200_000) {
+      update.avatar = body.avatar;
+    } else errors.push('avatar must be an uploaded image (max ~3 MB) or null.');
+  }
+  if (errors.length) return res.status(400).json({ error: errors[0], details: errors });
+
+  try {
+    const user = await updateProfile(req.user!.id, update);
+    if (!user) return res.status(404).json({ error: 'Account not found.' });
+    res.json({ user });
+  } catch (err) {
+    if (err instanceof InvalidPhotoError) return res.status(400).json({ error: err.message });
+    handleDbError(res, err, 'update profile');
+  }
 });
 
 /** A buyer account starts selling. */

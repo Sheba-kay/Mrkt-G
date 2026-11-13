@@ -52,7 +52,8 @@ export const Header: React.FC = () => {
     authUser,
     availableRoles,
     openLoginModal,
-    signOut
+    signOut,
+    setIsProfileModalOpen
   } = useMarketplace();
 
   const isSignedOut = dataSource === 'database' && !authUser;
@@ -442,6 +443,17 @@ export const Header: React.FC = () => {
                   >
                     Saved Search Alerts
                   </button>
+                  {authUser && (
+                    <button
+                      onClick={() => {
+                        setIsProfileModalOpen(true);
+                        setIsUserMenuOpen(false);
+                      }}
+                      className="w-full text-left px-3 py-2 text-stone-700 hover:bg-stone-100 rounded-xl transition"
+                    >
+                      Edit profile
+                    </button>
+                  )}
                   <button
                     onClick={() => {
                       setIsHowItWorksModalOpen(true);

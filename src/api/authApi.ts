@@ -13,6 +13,16 @@ export type VerifyOtpResult =
   | { status: 'signed_in'; user: User }
   | { status: 'profile_required' };
 
+export interface ProfileUpdate {
+  name?: string;
+  phone?: string;
+  district?: string;
+  farmName?: string | null;
+  bio?: string | null;
+  /** data: URL of a new photo, or null to remove it. Omit to keep the current one. */
+  avatar?: string | null;
+}
+
 export interface SignupProfile {
   name: string;
   /** Contact number shown to buyers/sellers. */
@@ -32,5 +42,8 @@ export const authApi = {
 
   logout: () => request<void>('/api/auth/logout', { method: 'POST' }),
 
-  becomeSeller: () => request<{ user: User }>('/api/auth/become-seller', { method: 'POST' })
+  becomeSeller: () => request<{ user: User }>('/api/auth/become-seller', { method: 'POST' }),
+
+  updateProfile: (update: ProfileUpdate) =>
+    request<{ user: User }>('/api/auth/me', { method: 'PATCH', body: JSON.stringify(update) })
 };

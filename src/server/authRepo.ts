@@ -2,6 +2,7 @@ import crypto from 'crypto';
 import type { User, UserRole } from '../types.ts';
 import { pool, withTransaction } from './db.ts';
 import { mapUser } from './listingsRepo.ts';
+import { storeDataUrlPhotos } from './photoStore.ts';
 
 // ==============================================================================
 // Configuration
@@ -185,6 +186,49 @@ export async function createUser(email: string, profile: SignupProfile): Promise
     [email, profile.phone, profile.name, profile.district, profile.role]
   );
   return mapUser(rows[0]);
+}
+
+export interface ProfileUpdate {
+  name?: string;
+  phone?: string;
+  district?: string;
+  farmName?: string | null;
+  bio?: string | null;
+  /** data: URL to upload, or null to remove the photo. */
+  avatar?: string | null;
+}
+
+export async function updateProfile(userId: string, update: ProfileUpdate): Promise<User | null> {
+  return withTransaction(async client => {
+    const sets: string[] = [];
+    const values: unknown[] = [];
+    const set = (column: string, value: unknown) => {
+      values.push(value);
+      sets.push(`${column} = $${values.length}`);
+    };
+    if (update.name !== undefined) set('name', update.name);
+    if (update.phone !== undefined) set('phone', update.phone);
+    if (update.district !== undefined) {
+      set('district', update.district);
+      set('location', update.district);
+    }
+    if (update.farmName !== undefined) set('farm_name', update.farmName);
+    if (update.bio !== undefined) set('bio', update.bio);
+    if (update.avatar !== undefined) {
+      const [url] = update.avatar ? await storeDataUrlPhotos(client, [update.avatar], userId) : [null];
+      set('avatar_url', url);
+    }
+    if (sets.length === 0) {
+      const { rows } = await client.query('SELECT * FROM users WHERE id = $1', [userId]);
+      return rows[0] ? mapUser(rows[0]) : null;
+    }
+    values.push(userId);
+    const { rows } = await client.query(
+      `UPDATE users SET ${sets.join(', ')} WHERE id = $${values.length} RETURNING *`,
+      values
+    );
+    return rows[0] ? mapUser(rows[0]) : null;
+  });
 }
 
 export async function upgradeToSeller(userId: string): Promise<User | null> {

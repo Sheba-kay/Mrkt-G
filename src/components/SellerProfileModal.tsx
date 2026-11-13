@@ -73,7 +73,7 @@ export const SellerProfileModal: React.FC = () => {
                   )}
                 </div>
 
-                <p className="text-xs text-amber-400 font-semibold mt-0.5">{seller.farmName || 'Cattle Farm & Kraal'}</p>
+                {seller.farmName && <p className="text-xs text-amber-400 font-semibold mt-0.5">{seller.farmName}</p>}
 
                 <div className="flex items-center gap-4 text-xs text-stone-400 mt-2 flex-wrap">
                   <span className="flex items-center gap-1">
@@ -105,8 +105,8 @@ export const SellerProfileModal: React.FC = () => {
             </div>
           </div>
 
-          <p className="text-xs text-stone-300 mt-4 leading-relaxed bg-stone-950/40 p-3 rounded-xl border border-stone-800/60">
-            {seller.bio || 'Experienced commercial cattle breeder and certified pastoralist providing disease-free livestock with veterinary inspection certificates.'}
+          <p className={`text-xs mt-4 leading-relaxed bg-stone-950/40 p-3 rounded-xl border border-stone-800/60 whitespace-pre-line ${seller.bio ? 'text-stone-300' : 'text-stone-500 italic'}`}>
+            {seller.bio || "This seller hasn't added a description yet."}
           </p>
         </div>
 

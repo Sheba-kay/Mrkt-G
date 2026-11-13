@@ -71,6 +71,7 @@ if (process.env.TRUST_PROXY) {
 // gets the small default limit. body-parser skips already-parsed requests.
 app.use('/api/ai', express.json({ limit: '12mb' }));
 app.use('/api/listings', express.json({ limit: '15mb' }));
+app.use('/api/auth/me', express.json({ limit: '5mb' }));
 app.use(express.json({ limit: '100kb' }));
 
 // ==============================================================================
