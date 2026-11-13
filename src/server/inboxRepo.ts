@@ -1,6 +1,7 @@
 import type pg from 'pg';
 import type { AppNotification, Conversation, Message, SavedSearch } from '../types.ts';
 import { pool, withTransaction, toNum, toOptNum, toIso } from './db.ts';
+import { validateOffer } from '../shared/validation.ts';
 
 // Per-user data: favourites, saved searches, conversations/offers, notifications.
 // Every function takes the acting user's id; callers never pass ids from the client
@@ -358,6 +359,10 @@ export async function makeOffer(userId: string, userName: string, conversationId
     if (conv.deal_status === 'deal_accepted' || conv.deal_status === 'deal_completed') {
       throw new InboxError(409, 'A price has already been agreed for this deal.');
     }
+    const asking = await client.query('SELECT price_ugx, status FROM cattle_listings WHERE id = $1', [conv.cattle_id]);
+    if (asking.rows[0]?.status === 'sold') throw new InboxError(409, 'This animal has already been sold.');
+    const offerError = validateOffer(amount, toNum(asking.rows[0]?.price_ugx));
+    if (offerError) throw new InboxError(400, offerError);
     await addMessage(
       client,
       conv,

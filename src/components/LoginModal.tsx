@@ -5,6 +5,7 @@ import { authApi, type SignupProfile } from '../api/authApi';
 import { ApiError } from '../api/listingsApi';
 import { DISTRICTS } from '../data/mockData';
 import { suggestEmailFix } from '../utils/emailTypos';
+import { isValidUgandanMobile, isValidEmail } from '../shared/validation';
 
 type Step = 'email' | 'code' | 'profile';
 
@@ -100,6 +101,10 @@ export const LoginModal: React.FC = () => {
   const onEmailSubmit = (e: React.FormEvent) => {
     e.preventDefault();
     if (!emailInput.trim()) return;
+    if (!isValidEmail(emailInput)) {
+      setError('Enter a complete email address, e.g. name@gmail.com.');
+      return;
+    }
     if (typoSuggestion) {
       setError(null);
       return; // ask first: "Did you mean …?"
@@ -115,7 +120,7 @@ export const LoginModal: React.FC = () => {
   const onProfileSubmit = (e: React.FormEvent) => {
     e.preventDefault();
     if (profile.name.trim().length < 2) return setError('Enter your name.');
-    if (profile.phone.replace(/\D/g, '').length < 9) return setError('Enter your mobile number.');
+    if (!isValidUgandanMobile(profile.phone)) return setError('Enter a valid Ugandan mobile number, e.g. 0772 123456.');
     if (!profile.district) return setError('Choose your district.');
     void verify({ ...profile, name: profile.name.trim() });
   };

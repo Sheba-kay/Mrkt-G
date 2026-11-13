@@ -21,6 +21,8 @@ export const FilterSidebar: React.FC<{ onCloseMobile?: () => void }> = ({ onClos
     saveCurrentSearch,
     currency
   } = useMarketplace();
+  const priceRangeInvalid =
+    typeof filters.minPrice === 'number' && typeof filters.maxPrice === 'number' && filters.minPrice > filters.maxPrice;
 
   const handleTypeToggle = (type: CattleType) => {
     setFilters(prev => ({
@@ -185,8 +187,10 @@ export const FilterSidebar: React.FC<{ onCloseMobile?: () => void }> = ({ onClos
             <input
               type="number"
               placeholder="e.g. 1,000,000"
+              min={0}
               value={filters.minPrice}
-              onChange={(e) => setFilters(prev => ({ ...prev, minPrice: e.target.value ? Number(e.target.value) : '' }))}
+              aria-invalid={priceRangeInvalid}
+              onChange={(e) => setFilters(prev => ({ ...prev, minPrice: e.target.value ? Math.max(0, Number(e.target.value)) : '' }))}
               className="w-full bg-stone-50 border border-stone-200 rounded-lg px-2.5 py-1.5 text-xs text-stone-900 focus:outline-none focus:border-emerald-700 focus:bg-white font-light"
             />
           </div>
@@ -195,12 +199,17 @@ export const FilterSidebar: React.FC<{ onCloseMobile?: () => void }> = ({ onClos
             <input
               type="number"
               placeholder="e.g. 8,000,000"
+              min={0}
               value={filters.maxPrice}
-              onChange={(e) => setFilters(prev => ({ ...prev, maxPrice: e.target.value ? Number(e.target.value) : '' }))}
+              aria-invalid={priceRangeInvalid}
+              onChange={(e) => setFilters(prev => ({ ...prev, maxPrice: e.target.value ? Math.max(0, Number(e.target.value)) : '' }))}
               className="w-full bg-stone-50 border border-stone-200 rounded-lg px-2.5 py-1.5 text-xs text-stone-900 focus:outline-none focus:border-emerald-700 focus:bg-white font-light"
             />
           </div>
         </div>
+        {priceRangeInvalid && (
+          <p className="text-[11px] text-rose-600 mt-1.5" role="alert">Min price is higher than max price — no animals can match.</p>
+        )}
       </div>
 
       {/* Purpose Filter */}

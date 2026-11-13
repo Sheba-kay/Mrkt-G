@@ -6,6 +6,7 @@ import { compressImage } from '../utils/imageCompress';
 import type { ProfileUpdate } from '../api/authApi';
 import { Avatar } from './ui/Avatar';
 import { toast } from './ui/Toaster';
+import { isValidUgandanMobile } from '../shared/validation';
 
 const inputClass =
   'w-full bg-stone-950 border border-stone-800 rounded-xl px-3 py-2.5 text-sm text-white placeholder:text-stone-600 focus:outline-none focus:border-emerald-500';
@@ -56,7 +57,7 @@ export const ProfileModal: React.FC = () => {
   const onSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
     if (name.trim().length < 2) return setError('Enter your name.');
-    if (phone.replace(/\D/g, '').length < 9) return setError('Enter your mobile number.');
+    if (!isValidUgandanMobile(phone)) return setError('Enter a valid Ugandan mobile number, e.g. 0772 123456.');
     if (!district) return setError('Choose your district.');
 
     // Send only what changed.
@@ -90,7 +91,7 @@ export const ProfileModal: React.FC = () => {
       aria-labelledby="profile-title"
       onMouseDown={e => e.target === e.currentTarget && close()}
     >
-      <form onSubmit={onSubmit} className="bg-stone-900 border border-stone-800 rounded-3xl w-full max-w-md p-6 shadow-2xl text-stone-200 space-y-4">
+      <form noValidate onSubmit={onSubmit} className="bg-stone-900 border border-stone-800 rounded-3xl w-full max-w-md p-6 shadow-2xl text-stone-200 space-y-4">
         <div className="flex items-center justify-between pb-3 border-b border-stone-800">
           <div className="flex items-center gap-2">
             <div className="w-8 h-8 rounded-lg bg-emerald-500/20 text-emerald-400 flex items-center justify-center">

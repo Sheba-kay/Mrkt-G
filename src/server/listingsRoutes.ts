@@ -11,6 +11,7 @@ import {
 } from './listingsRepo.ts';
 import { notifySavedSearchMatches } from './inboxRepo.ts';
 import { InvalidPhotoError, PHOTO_URL_PATTERN } from './photoStore.ts';
+import { validateListingFields, cleanText, FIELD_LABELS, type ListingFields } from '../shared/validation.ts';
 
 /** Saved-search alerts for a listing that just went live (best effort, never fails the request). */
 function alertSavedSearches(listingId: string) {
@@ -54,9 +55,9 @@ const RULES: Record<string, FieldRule> = {
   breed: { kind: 'string', max: 100 },
   sex: { kind: 'enum', values: SEXES },
   ageYears: { kind: 'int', min: 0, max: 40 },
-  ageMonths: { kind: 'int', min: 0, max: 12 },
+  ageMonths: { kind: 'int', min: 0, max: 11 },
   weightKg: { kind: 'number', min: 1, max: 99999 },
-  price: { kind: 'int', min: 0, max: 1_000_000_000_000 },
+  price: { kind: 'number', min: 0, max: 1_000_000_000_000 }, // whole-UGX and range rules: shared validateListingFields
   negotiable: { kind: 'bool' },
   district: { kind: 'string', max: 100 },
   subcounty: { kind: 'string', max: 100 },
@@ -75,50 +76,67 @@ const RULES: Record<string, FieldRule> = {
   featured: { kind: 'bool' }
 };
 
-const REQUIRED_ON_CREATE = [
-  'title', 'type', 'breed', 'sex', 'ageYears', 'weightKg', 'price', 'district', 'subcounty', 'description'
-];
+const MULTILINE_FIELDS = new Set(['description', 'calvingHistory']);
 
-function validateListing(body: any, mode: 'create' | 'update'): { value: ListingInput; errors: string[] } {
+interface ValidationResult {
+  value: ListingInput;
+  errors: string[];
+  /** First message per field, for inline form errors. */
+  fieldErrors: Record<string, string>;
+}
+
+/**
+ * Format checks (types, enums, raw ranges) for the fields present in the body.
+ * Business rules (required fields, sensible ranges, type/sex consistency…) run
+ * afterwards on the complete listing via validateListingFields.
+ */
+function validateListing(body: any, mode: 'create' | 'update'): ValidationResult {
   const errors: string[] = [];
+  const fieldErrors: Record<string, string> = {};
   const value: Record<string, unknown> = {};
 
   if (!body || typeof body !== 'object' || Array.isArray(body)) {
-    return { value: {}, errors: ['Request body must be a JSON object.'] };
+    return { value: {}, errors: ['Request body must be a JSON object.'], fieldErrors };
   }
 
   for (const [field, rule] of Object.entries(RULES)) {
     const raw = body[field];
     if (raw === undefined) continue;
 
-    if (raw === null || raw === '') {
+    const label = FIELD_LABELS[field] ?? field;
+    const fail = (msg: string) => {
+      errors.push(msg);
+      fieldErrors[field] ??= msg;
+    };
+    const blank = raw === null || raw === '' || (typeof raw === 'string' && cleanText(raw) === '');
+    if (blank) {
       if ('nullable' in rule && rule.nullable) value[field] = null;
-      else errors.push(`${field} cannot be empty.`);
+      else fail(`${label} cannot be empty.`);
       continue;
     }
 
     switch (rule.kind) {
-      case 'string':
-        if (typeof raw !== 'string') errors.push(`${field} must be a string.`);
-        else if (raw.length > rule.max) errors.push(`${field} must be at most ${rule.max} characters.`);
-        else value[field] = raw.trim();
+      case 'string': {
+        if (typeof raw !== 'string') { fail(`${label} must be text.`); break; }
+        const text = cleanText(raw, MULTILINE_FIELDS.has(field));
+        if (text.length > rule.max) fail(`${label} must be at most ${rule.max} characters.`);
+        else value[field] = text;
         break;
+      }
       case 'enum':
-        if (!rule.values.includes(raw)) errors.push(`${field} must be one of: ${rule.values.join(', ')}.`);
+        if (!rule.values.includes(raw)) fail(`${label} must be one of: ${rule.values.join(', ')}.`);
         else value[field] = raw;
         break;
       case 'int':
-        if (!Number.isInteger(raw) || raw < rule.min || raw > rule.max) {
-          errors.push(`${field} must be an integer between ${rule.min} and ${rule.max}.`);
-        } else value[field] = raw;
+        if (!Number.isInteger(raw) || raw < rule.min || raw > rule.max) fail(`${label} must be a whole number between ${rule.min} and ${rule.max}.`);
+        else value[field] = raw;
         break;
       case 'number':
-        if (typeof raw !== 'number' || !Number.isFinite(raw) || raw < rule.min || raw > rule.max) {
-          errors.push(`${field} must be a number between ${rule.min} and ${rule.max}.`);
-        } else value[field] = raw;
+        if (typeof raw !== 'number' || !Number.isFinite(raw) || raw < rule.min || raw > rule.max) fail(`${label} must be a number between ${rule.min} and ${rule.max}.`);
+        else value[field] = raw;
         break;
       case 'bool':
-        if (typeof raw !== 'boolean') errors.push(`${field} must be true or false.`);
+        if (typeof raw !== 'boolean') fail(`${label} must be true or false.`);
         else value[field] = raw;
         break;
     }
@@ -131,24 +149,51 @@ function validateListing(body: any, mode: 'create' | 'update'): { value: Listing
       p.length <= MAX_PHOTO_CHARS &&
       (/^https:\/\//.test(p) || PHOTO_URL_PATTERN.test(p) || /^data:image\/(jpeg|png|webp|gif|heic|heif);base64,/.test(p));
     if (!Array.isArray(photos) || photos.length > MAX_PHOTOS || !photos.every(isPhoto)) {
-      errors.push(`photos must be an array of up to ${MAX_PHOTOS} https image URLs, uploaded photo URLs or base64 image data URLs (max ~3 MB each).`);
+      const msg = `Photos must be up to ${MAX_PHOTOS} images (https links or uploads, max ~3 MB each).`;
+      errors.push(msg);
+      fieldErrors.photos = msg;
     } else {
       value.photos = photos;
     }
   }
 
   if (mode === 'create') {
-    for (const field of REQUIRED_ON_CREATE) {
-      if (value[field] === undefined || value[field] === null) errors.push(`${field} is required.`);
-    }
     if (body.id !== undefined) {
       if (typeof body.id !== 'string' || !ID_PATTERN.test(body.id)) errors.push('id must be 1-64 letters, digits, - or _.');
       else value.id = body.id;
     }
   }
 
-  return { value: value as ListingInput, errors };
+  return { value: value as ListingInput, errors, fieldErrors };
 }
+
+/**
+ * Apply the shared business rules. On update, the change is merged with the
+ * saved listing and only problems in the changed fields are reported, so an
+ * older listing can still be edited.
+ */
+function applyListingRules(result: ValidationResult, existing?: ListingFields): void {
+  const changed = result.value as ListingFields;
+  const merged: ListingFields = { ...(existing ?? {}), ...stripNulls(changed) };
+  const ruleErrors = validateListingFields(merged, { requirePhotos: !existing || changed.photos !== undefined });
+  const relevant = new Set(Object.keys(changed));
+  // Category and sex are checked together.
+  if (relevant.has('type')) relevant.add('sex');
+  if (relevant.has('sex') || relevant.has('type')) { relevant.add('dailyMilkYieldLiters'); relevant.add('pregnancyStatus'); relevant.add('ageYears'); relevant.add('weightKg'); }
+  if (relevant.has('ageMonths')) relevant.add('ageYears');
+  for (const [field, message] of Object.entries(ruleErrors)) {
+    if (existing && !relevant.has(field)) continue;
+    if (result.fieldErrors[field]) continue; // already has a format error
+    result.fieldErrors[field] = message!;
+    result.errors.push(message!);
+  }
+}
+
+const stripNulls = (o: Record<string, unknown>) =>
+  Object.fromEntries(Object.entries(o).map(([k, v]) => [k, v === null ? undefined : v])) as ListingFields;
+
+const sendInvalid = (res: express.Response, result: ValidationResult, fallback: string) =>
+  res.status(400).json({ error: result.errors[0] ?? fallback, details: result.errors, fields: result.fieldErrors });
 
 export const listingsRouter = express.Router();
 
@@ -171,8 +216,10 @@ listingsRouter.get('/listings/:id', async (req, res) => {
 });
 
 listingsRouter.post('/listings', requireRole('seller', 'admin'), async (req, res) => {
-  const { value, errors } = validateListing(req.body, 'create');
-  if (errors.length) return res.status(400).json({ error: 'Invalid listing.', details: errors });
+  const result = validateListing(req.body, 'create');
+  applyListingRules(result);
+  if (result.errors.length) return sendInvalid(res, result, 'Invalid listing.');
+  const { value } = result;
   if (!isAdmin(req)) {
     if (value.featured) return res.status(403).json({ error: 'Only moderators can feature listings.' });
     if (value.status && value.status !== 'active') {
@@ -204,11 +251,14 @@ async function loadOwnedListing(req: express.Request, res: express.Response) {
 }
 
 listingsRouter.patch('/listings/:id', requireAuth, async (req, res) => {
-  const { value, errors } = validateListing(req.body, 'update');
-  if (errors.length) return res.status(400).json({ error: 'Invalid listing update.', details: errors });
+  const result = validateListing(req.body, 'update');
+  if (result.errors.length) return sendInvalid(res, result, 'Invalid listing update.');
+  const { value } = result;
   try {
     const listing = await loadOwnedListing(req, res);
     if (!listing) return;
+    applyListingRules(result, listing);
+    if (result.errors.length) return sendInvalid(res, result, 'Invalid listing update.');
 
     if (!isAdmin(req)) {
       if (value.featured !== undefined && value.featured !== listing.featured) {

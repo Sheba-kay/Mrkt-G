@@ -22,6 +22,7 @@ import {
   markConversationRead
 } from './inboxRepo.ts';
 import { listReviews, createReview } from './reviewsRepo.ts';
+import { cleanText, TEXT_LIMITS } from '../shared/validation.ts';
 
 // Everything here is per signed-in user; ids from the client are only used to
 // look up rows the user owns or takes part in.
@@ -123,8 +124,11 @@ function parseSearchParameters(raw: unknown): Record<string, unknown> | null {
 }
 
 inboxRouter.post('/me/saved-searches', async (req, res) => {
-  const title = typeof req.body?.title === 'string' ? req.body.title.trim() : '';
+  const title = typeof req.body?.title === 'string' ? cleanText(req.body.title) : '';
   const parameters = parseSearchParameters(req.body?.parameters);
+  if (parameters && typeof parameters.minPrice === 'number' && typeof parameters.maxPrice === 'number' && parameters.minPrice > parameters.maxPrice) {
+    return res.status(400).json({ error: 'The minimum price is higher than the maximum price.' });
+  }
   const matchCount = Number.isInteger(req.body?.matchCount) && req.body.matchCount >= 0 ? req.body.matchCount : 0;
   if (!title || title.length > 255) return res.status(400).json({ error: 'title is required (max 255 characters).' });
   if (!parameters) return res.status(400).json({ error: 'parameters are invalid.' });
@@ -197,7 +201,7 @@ inboxRouter.post('/conversations', writeLimiter, async (req, res) => {
 });
 
 inboxRouter.post('/conversations/:id/messages', idParam, writeLimiter, async (req, res) => {
-  const text = typeof req.body?.text === 'string' ? req.body.text.trim() : '';
+  const text = typeof req.body?.text === 'string' ? cleanText(req.body.text, true) : '';
   if (!text || text.length > MAX_MESSAGE_LENGTH) {
     return res.status(400).json({ error: `Message must be 1-${MAX_MESSAGE_LENGTH} characters.` });
   }
@@ -260,10 +264,12 @@ inboxRouter.get('/reviews', async (req, res) => {
 
 inboxRouter.post('/reviews', requireAuth, writeLimiter, async (req, res) => {
   const { cattleId, rating } = req.body ?? {};
-  const comment = typeof req.body?.comment === 'string' ? req.body.comment.trim() : '';
+  const comment = typeof req.body?.comment === 'string' ? cleanText(req.body.comment, true) : '';
   if (!isId(cattleId)) return res.status(400).json({ error: 'cattleId is required.' });
   if (!Number.isInteger(rating) || rating < 1 || rating > 5) return res.status(400).json({ error: 'rating must be 1-5.' });
-  if (comment.length < 3 || comment.length > 2000) return res.status(400).json({ error: 'Comment must be 3-2000 characters.' });
+  if (comment.length < TEXT_LIMITS.reviewMin || comment.length > TEXT_LIMITS.reviewMax) {
+    return res.status(400).json({ error: `Write a few words about the deal (${TEXT_LIMITS.reviewMin}–${TEXT_LIMITS.reviewMax} characters).` });
+  }
   try {
     res.status(201).json(await createReview(req.user!.id, { cattleId, rating, comment }));
   } catch (err) {

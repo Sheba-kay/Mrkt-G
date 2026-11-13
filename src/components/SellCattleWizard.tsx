@@ -22,6 +22,17 @@ import { BREEDS_DATA } from '../data/breedsData';
 import { formatCurrency, formatAge } from '../utils/formatters';
 import { PhotoManager } from './ui/PhotoManager';
 import { toast } from './ui/Toaster';
+import { validateListingFields, FIELD_LABELS, type ListingFields } from '../shared/validation';
+
+/** Which wizard step each field is entered on. */
+const STEP_FIELDS: Record<number, (keyof ListingFields)[]> = {
+  1: ['type'],
+  2: ['breed', 'sex', 'ageYears', 'ageMonths', 'weightKg', 'dailyMilkYieldLiters', 'pregnancyStatus'],
+  3: ['price'],
+  4: ['district', 'subcounty'],
+  5: ['photos', 'videoUrl'],
+  6: ['title', 'healthStatus', 'vaccinationStatus', 'description']
+};
 
 const PRESET_PHOTOS = [
   'https://images.unsplash.com/photo-1546445317-29f4545e9d53?auto=format&fit=crop&w=1200&q=80',
@@ -55,10 +66,10 @@ export const SellCattleWizard: React.FC = () => {
   const [dailyMilkYieldLiters, setDailyMilkYieldLiters] = useState<number | undefined>(undefined);
   
   // Male/Breeding specific
-  const [breedingStatus, setBreedingStatus] = useState<string>('Proven Breeding Stud');
+  const [breedingStatus, setBreedingStatus] = useState<string>('');
 
   // Pricing
-  const [priceUGX, setPriceUGX] = useState<number>(5200000);
+  const [priceUGX, setPriceUGX] = useState<number>(0);
   const [negotiable, setNegotiable] = useState<boolean>(true);
 
   // Location
@@ -70,10 +81,37 @@ export const SellCattleWizard: React.FC = () => {
   const [videoUrl, setVideoUrl] = useState<string>('');
 
   // Description & Health
-  const [healthStatus, setHealthStatus] = useState<string>('Excellent physical health, free of parasites and dewormed');
-  const [vaccinationStatus, setVaccinationStatus] = useState<string>('FMD, Anthrax, Blackquarter fully vaccinated with certificates');
-  const [description, setDescription] = useState<string>('Well-reared animal with superior genetics and strong body structure, grazing on rich natural pasture.');
+  const [healthStatus, setHealthStatus] = useState<string>('');
+  const [vaccinationStatus, setVaccinationStatus] = useState<string>('');
+  const [description, setDescription] = useState<string>('');
+  // Step whose problems are being shown (after the seller pressed Next/Publish).
+  const [checkedStep, setCheckedStep] = useState<number | null>(null);
   const [title, setTitle] = useState<string>('');
+
+  const draft = (): ListingFields => ({
+    title: title.trim() || getGeneratedTitle(),
+    type,
+    breed: breed === 'Other' ? customBreed : breed,
+    sex,
+    ageYears,
+    ageMonths,
+    weightKg,
+    price: priceUGX,
+    district,
+    subcounty,
+    description,
+    healthStatus,
+    vaccinationStatus,
+    videoUrl: videoUrl.trim() || undefined,
+    dailyMilkYieldLiters: sex === 'Female' ? dailyMilkYieldLiters : undefined,
+    pregnancyStatus: sex === 'Female' ? pregnancyStatus : undefined,
+    photos
+  });
+
+  const errorsForStep = (step: number) => {
+    const all = validateListingFields(draft(), { requirePhotos: !isDemo });
+    return (STEP_FIELDS[step] ?? []).filter(f => all[f]).map(f => ({ field: f, message: all[f]! }));
+  };
 
   // Auto-generate title if empty
   const getGeneratedTitle = () => {
@@ -90,10 +128,13 @@ export const SellCattleWizard: React.FC = () => {
     if (currentStep === 6 && !title.trim()) {
       setTitle(getGeneratedTitle());
     }
-    if (currentStep === 5 && !isDemo && photos.length === 0) {
-      toast.error('Add at least one photo of the animal before continuing.');
+    const problems = errorsForStep(currentStep);
+    if (problems.length) {
+      setCheckedStep(currentStep);
+      toast.error(problems[0].message);
       return;
     }
+    setCheckedStep(null);
     setCurrentStep(prev => Math.min(7, prev + 1));
   };
 
@@ -118,13 +159,22 @@ export const SellCattleWizard: React.FC = () => {
   };
 
   const handlePublish = () => {
+    for (let step = 1; step <= 6; step++) {
+      const problems = errorsForStep(step);
+      if (problems.length) {
+        setCurrentStep(step);
+        setCheckedStep(step);
+        toast.error(`Step ${step}: ${problems[0].message}`);
+        return;
+      }
+    }
     const finalTitle = title.trim() || getGeneratedTitle();
     const finalBreed = breed === 'Other' ? customBreed || 'Crossbred' : breed;
 
     const newId = createListing({
       title: finalTitle,
       type,
-      breed: finalBreed,
+      breed: finalBreed.trim(),
       sex,
       ageYears,
       ageMonths,
@@ -153,6 +203,9 @@ export const SellCattleWizard: React.FC = () => {
     openCattleDetail(newId);
     setActiveTab('browse');
   };
+
+  // Computed here, after every helper it uses is defined.
+  const shownErrors = checkedStep === currentStep ? errorsForStep(currentStep) : [];
 
   const stepTitles = [
     'Category',
@@ -219,6 +272,19 @@ export const SellCattleWizard: React.FC = () => {
       {/* Step Content Container */}
       <div className="bg-stone-900 border border-stone-800 rounded-3xl p-6 sm:p-8 shadow-xl text-stone-200">
         {/* STEP 1: CATEGORY */}
+        {shownErrors.length > 0 && (
+          <div role="alert" className="mb-5 bg-rose-950/50 border border-rose-800 rounded-2xl px-4 py-3 text-xs text-rose-200 space-y-1.5">
+            <p className="font-bold flex items-center gap-1.5">
+              <AlertCircle className="w-4 h-4 text-rose-400" /> Please fix {shownErrors.length === 1 ? 'this' : 'these'} before continuing:
+            </p>
+            <ul className="list-disc pl-5 space-y-0.5">
+              {shownErrors.map(e => (
+                <li key={e.field}><span className="font-semibold">{FIELD_LABELS[e.field] ?? e.field}:</span> {e.message}</li>
+              ))}
+            </ul>
+          </div>
+        )}
+
         {currentStep === 1 && (
           <div className="space-y-6">
             <div>
@@ -370,7 +436,7 @@ export const SellCattleWizard: React.FC = () => {
                   type="number"
                   min={50}
                   max={1500}
-                  value={weightKg}
+                  value={weightKg || ''}
                   onChange={(e) => setWeightKg(Number(e.target.value))}
                   className="w-full bg-stone-950 border border-stone-800 rounded-xl px-3 py-2 text-sm text-stone-100"
                 />
@@ -478,7 +544,8 @@ export const SellCattleWizard: React.FC = () => {
                   <input
                     type="number"
                     step={50000}
-                    value={priceUGX}
+                    value={priceUGX || ''}
+                    placeholder="e.g. 3500000"
                     onChange={(e) => setPriceUGX(Math.max(0, Number(e.target.value)))}
                     className="w-full bg-stone-900 border border-stone-700 rounded-2xl pl-16 pr-4 py-3 text-2xl font-black text-amber-400 text-center focus:border-amber-500"
                   />
@@ -650,6 +717,7 @@ export const SellCattleWizard: React.FC = () => {
               <input
                 type="text"
                 value={vaccinationStatus}
+                placeholder="e.g. FMD and LSD vaccinated (Jan 2026), or None / Unknown"
                 onChange={(e) => setVaccinationStatus(e.target.value)}
                 className="w-full bg-stone-950 border border-stone-800 rounded-xl px-3 py-2 text-xs text-stone-100"
               />
@@ -661,6 +729,7 @@ export const SellCattleWizard: React.FC = () => {
               <input
                 type="text"
                 value={healthStatus}
+                placeholder="e.g. Healthy, dewormed last month, no lameness"
                 onChange={(e) => setHealthStatus(e.target.value)}
                 className="w-full bg-stone-950 border border-stone-800 rounded-xl px-3 py-2 text-xs text-stone-100"
               />

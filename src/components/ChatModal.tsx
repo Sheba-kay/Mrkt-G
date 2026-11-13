@@ -15,6 +15,8 @@ import {
 } from 'lucide-react';
 import { useMarketplace } from '../context/MarketplaceContext';
 import { Avatar } from './ui/Avatar';
+import { toast } from './ui/Toaster';
+import { validateOffer, TEXT_LIMITS } from '../shared/validation';
 import { formatCurrency, formatRelativeTime } from '../utils/formatters';
 
 export const ChatModal: React.FC = () => {
@@ -36,6 +38,7 @@ export const ChatModal: React.FC = () => {
 
   const [messageInput, setMessageInput] = useState<string>('');
   const [offerInput, setOfferInput] = useState<string>('');
+  const [offerError, setOfferError] = useState<string | null>(null);
   const [isOfferDrawerOpen, setIsOfferDrawerOpen] = useState<boolean>(false);
   const messagesEndRef = useRef<HTMLDivElement>(null);
 
@@ -50,14 +53,23 @@ export const ChatModal: React.FC = () => {
   const handleSend = (e: React.FormEvent) => {
     e.preventDefault();
     if (!messageInput.trim()) return;
+    if (messageInput.length > TEXT_LIMITS.messageMax) {
+      toast.error(`Messages can be up to ${TEXT_LIMITS.messageMax} characters.`);
+      return;
+    }
     sendMessage(conversation.id, messageInput.trim());
     setMessageInput('');
   };
 
   const handleMakeOfferSubmit = (e: React.FormEvent) => {
     e.preventDefault();
-    const amount = Number(offerInput);
-    if (!amount || amount <= 0) return;
+    const amount = Number(offerInput.replace(/[,\s]/g, ''));
+    const problem = validateOffer(amount, conversation.cattle.price);
+    if (problem) {
+      setOfferError(problem);
+      return;
+    }
+    setOfferError(null);
     makeOffer(conversation.id, amount);
     setOfferInput('');
     setIsOfferDrawerOpen(false);
@@ -327,7 +339,8 @@ export const ChatModal: React.FC = () => {
                 type="number"
                 placeholder="Or enter custom offer in UGX..."
                 value={offerInput}
-                onChange={(e) => setOfferInput(e.target.value)}
+                aria-invalid={!!offerError}
+                onChange={(e) => { setOfferInput(e.target.value); setOfferError(null); }}
                 className="flex-1 bg-stone-900 border border-stone-700 rounded-xl px-3 py-2 text-xs text-white focus:border-amber-500"
               />
               <button
@@ -337,6 +350,7 @@ export const ChatModal: React.FC = () => {
                 Send Offer
               </button>
             </form>
+            {offerError && <p className="text-[11px] text-rose-400 mt-1.5" role="alert">{offerError}</p>}
           </div>
         )}
 
@@ -355,6 +369,7 @@ export const ChatModal: React.FC = () => {
             <input
               type="text"
               placeholder="Ask about cattle health, visit scheduling, or negotiations..."
+              maxLength={TEXT_LIMITS.messageMax}
               value={messageInput}
               onChange={(e) => setMessageInput(e.target.value)}
               className="flex-1 bg-stone-900 border border-stone-700/80 rounded-xl px-4 py-2.5 text-xs text-white placeholder-stone-400 focus:outline-none focus:border-amber-500"

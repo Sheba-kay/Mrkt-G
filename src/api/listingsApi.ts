@@ -1,7 +1,13 @@
 import type { CattleListing, User } from '../types';
 
 export class ApiError extends Error {
-  constructor(message: string, public status: number, public details?: string[]) {
+  constructor(
+    message: string,
+    public status: number,
+    public details?: string[],
+    /** Per-field messages from server validation, for inline form errors. */
+    public fields?: Record<string, string>
+  ) {
     super(message);
   }
 }
@@ -13,7 +19,7 @@ export async function request<T>(path: string, init?: RequestInit): Promise<T> {
   });
   if (!res.ok) {
     const body = await res.json().catch(() => ({}));
-    throw new ApiError(body.error || `Request failed (${res.status})`, res.status, body.details);
+    throw new ApiError(body.error || `Request failed (${res.status})`, res.status, body.details, body.fields);
   }
   return (res.status === 204 ? undefined : await res.json()) as T;
 }

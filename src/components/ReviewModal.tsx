@@ -2,6 +2,7 @@ import React, { useState } from 'react';
 import { X, Star, ShieldCheck, CheckCircle } from 'lucide-react';
 import { useMarketplace } from '../context/MarketplaceContext';
 import { toast } from './ui/Toaster';
+import { TEXT_LIMITS } from '../shared/validation';
 
 export const ReviewModal: React.FC = () => {
   const { isReviewModalOpen, closeReviewModal, reviewTarget, addReview } = useMarketplace();
@@ -14,8 +15,8 @@ export const ReviewModal: React.FC = () => {
 
   const handleSubmit = (e: React.FormEvent) => {
     e.preventDefault();
-    if (!comment.trim()) {
-      toast.error('Please add a short comment describing your cattle purchase experience.');
+    if (comment.trim().length < TEXT_LIMITS.reviewMin) {
+      toast.error(`Write a few words about the deal (at least ${TEXT_LIMITS.reviewMin} characters).`);
       return;
     }
     addReview(
@@ -93,6 +94,7 @@ export const ReviewModal: React.FC = () => {
               rows={3}
               placeholder="Describe the animal's condition on arrival, veterinary paperwork accuracy, loading assistance..."
               value={comment}
+              maxLength={TEXT_LIMITS.reviewMax}
               onChange={(e) => setComment(e.target.value)}
               className="w-full bg-stone-950 border border-stone-800 rounded-xl p-3 text-xs text-white focus:border-amber-500"
             />

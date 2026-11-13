@@ -2,6 +2,7 @@ import React, { useState } from 'react';
 import { X, AlertTriangle, ShieldAlert } from 'lucide-react';
 import { useMarketplace } from '../context/MarketplaceContext';
 import { toast } from './ui/Toaster';
+import { TEXT_LIMITS } from '../shared/validation';
 
 export const ReportModal: React.FC = () => {
   const { isReportModalOpen, closeReportModal, reportTarget, submitReport } = useMarketplace();
@@ -13,8 +14,8 @@ export const ReportModal: React.FC = () => {
 
   const handleSubmit = (e: React.FormEvent) => {
     e.preventDefault();
-    if (!details.trim()) {
-      toast.error('Please provide a brief explanation of the issue.');
+    if (details.trim().length < TEXT_LIMITS.reportMin) {
+      toast.error(`Please explain what is wrong (at least ${TEXT_LIMITS.reportMin} characters).`);
       return;
     }
     submitReport({
@@ -84,6 +85,7 @@ export const ReportModal: React.FC = () => {
               rows={3}
               placeholder="Please explain what you observed that violates livestock standards or seems incorrect..."
               value={details}
+              maxLength={TEXT_LIMITS.reportMax}
               onChange={(e) => setDetails(e.target.value)}
               className="w-full bg-stone-950 border border-stone-800 rounded-xl p-3 text-xs text-white focus:border-rose-500"
             />
