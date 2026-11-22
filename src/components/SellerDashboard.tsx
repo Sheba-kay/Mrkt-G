@@ -19,6 +19,7 @@ import {
 import { useMarketplace } from '../context/MarketplaceContext';
 import { SmartImage } from './ui/SmartImage';
 import { Avatar } from './ui/Avatar';
+import { SellerVerificationBadge } from './ui/VerificationBadge';
 import { formatCurrency, formatAge, formatRelativeTime } from '../utils/formatters';
 
 export const SellerDashboard: React.FC = () => {
@@ -34,6 +35,8 @@ export const SellerDashboard: React.FC = () => {
     togglePauseListing,
     deleteListing,
     setEditingListingId,
+    setIsVerificationOpen,
+    dataSource,
     currency
   } = useMarketplace();
 
@@ -66,14 +69,17 @@ export const SellerDashboard: React.FC = () => {
           <div>
             <div className="flex items-center gap-2 flex-wrap">
               <h1 className="text-xl sm:text-2xl font-black text-white">{currentUser.name}</h1>
-              {currentUser.verificationStatus === 'verified' && (
-                <span className="bg-emerald-950 text-emerald-300 text-xs font-bold px-2.5 py-0.5 rounded-full border border-emerald-800 flex items-center gap-1">
-                  <ShieldCheck className="w-3.5 h-3.5 text-emerald-400" />
-                  Verified Pastoralist
-                </span>
-              )}
+              <SellerVerificationBadge level={currentUser.verificationLevel} size="md" />
             </div>
-            <p className="text-xs text-amber-400 font-semibold mt-0.5">{currentUser.farmName || 'Cattle Breeding Kraal'}</p>
+            {(currentUser.verificationLevel ?? 0) < 2 && dataSource === 'database' && (
+              <button
+                onClick={() => setIsVerificationOpen(true)}
+                className="mt-2 text-xs font-bold text-emerald-300 hover:text-emerald-200 underline underline-offset-2"
+              >
+                {currentUser.verificationStatus === 'pending' ? 'ID verification under review – see status' : 'Get verified'}
+              </button>
+            )}
+            {currentUser.farmName && <p className="text-xs text-amber-400 font-semibold mt-0.5">{currentUser.farmName}</p>}
             <p className="text-xs text-stone-400 mt-1">{currentUser.location} • Member since {currentUser.memberSince}</p>
           </div>
         </div>

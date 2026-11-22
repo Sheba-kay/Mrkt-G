@@ -6,7 +6,6 @@ import {
   updateListing,
   deleteListing,
   incrementCounter,
-  verifySeller,
   type ListingInput,
 } from './listingsRepo.ts';
 import { notifySavedSearchMatches } from './inboxRepo.ts';
@@ -312,13 +311,7 @@ listingsRouter.post('/listings/:id/counters', async (req, res) => {
   }
 });
 
-// Admin: mark a seller as verified (ID + phone).
-listingsRouter.post('/users/:id/verify', requireRole('admin'), async (req, res) => {
-  try {
-    const user = await verifySeller(req.params.id);
-    if (!user) return res.status(404).json({ error: 'User not found.' });
-    res.json(user);
-  } catch (err) {
-    handleError(res, err, 'verify seller');
-  }
+// Sellers are verified through the evidence-based review in verification.ts.
+listingsRouter.post('/users/:id/verify', requireRole('admin'), (_req, res) => {
+  res.status(410).json({ error: 'Instant verification was removed. Review the seller\'s ID submission under Admin → Verifications.' });
 });

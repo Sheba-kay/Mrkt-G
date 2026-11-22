@@ -114,7 +114,6 @@ interface MarketplaceContextType {
   approvePendingListing: (id: string) => void;
   rejectPendingListing: (id: string) => void;
   toggleFeatureListing: (id: string) => void;
-  verifySellerUser: (sellerId: string) => void;
   resolveReport: (reportId: string) => void;
   dismissReport: (reportId: string) => void;
   removeListingForReport: (reportId: string) => void;
@@ -141,6 +140,8 @@ interface MarketplaceContextType {
   // Own profile & listing editing
   isProfileModalOpen: boolean;
   setIsProfileModalOpen: (open: boolean) => void;
+  isVerificationOpen: boolean;
+  setIsVerificationOpen: (open: boolean) => void;
   /** Save profile changes; rejects with the server's message on failure. */
   saveProfile: (update: ProfileUpdate) => Promise<void>;
   editingListingId: string | null;
@@ -237,6 +238,7 @@ export const MarketplaceProvider: React.FC<{ children: React.ReactNode }> = ({ c
   const [authUser, setAuthUser] = useState<User | null>(null);
   const [isLoginModalOpen, setIsLoginModalOpen] = useState(false);
   const [isProfileModalOpen, setIsProfileModalOpen] = useState(false);
+  const [isVerificationOpen, setIsVerificationOpen] = useState(false);
   const [editingListingId, setEditingListingId] = useState<string | null>(null);
   const [loginReason, setLoginReason] = useState<string | null>(null);
   // Role the user was trying to switch to when we asked them to sign in.
@@ -347,6 +349,7 @@ export const MarketplaceProvider: React.FC<{ children: React.ReactNode }> = ({ c
   const closeTopDialog = (): boolean => {
     if (isLoginModalOpen) { setIsLoginModalOpen(false); setLoginReason(null); return true; }
     if (isProfileModalOpen) { setIsProfileModalOpen(false); return true; }
+    if (isVerificationOpen) { setIsVerificationOpen(false); return true; }
     if (editingListingId) return true; // EditListingModal handles Escape (unsaved-changes check)
     if (isReviewModalOpen) { setIsReviewModalOpen(false); return true; }
     if (isReportModalOpen) { setIsReportModalOpen(false); return true; }
@@ -374,7 +377,7 @@ export const MarketplaceProvider: React.FC<{ children: React.ReactNode }> = ({ c
   // Stop the page behind a dialog from scrolling.
   const anyDialogOpen =
     !!selectedCattleId || !!selectedSellerId || !!activeChatConversationId || isLoginModalOpen || isReviewModalOpen ||
-    isProfileModalOpen || !!editingListingId ||
+    isProfileModalOpen || isVerificationOpen || !!editingListingId ||
     isReportModalOpen || isDbModalOpen || isComparisonModalOpen || isSavedSearchesModalOpen || isBreedsModalOpen || isHowItWorksModalOpen;
   useEffect(() => {
     if (!anyDialogOpen) return;
@@ -1437,27 +1440,6 @@ export const MarketplaceProvider: React.FC<{ children: React.ReactNode }> = ({ c
     persistUpdate(id, { featured: !current.featured }, 'Could not update featured status');
   };
 
-  const verifySellerUser = (sellerId: string) => {
-    persist(() => listingsApi.verifySeller(sellerId), 'Could not verify seller', verified => {
-      setListings(prev => prev.map(c => (c.sellerId === sellerId ? { ...c, seller: verified } : c)));
-    });
-    // Optimistic local update; replaced by the server's user record on success.
-    setListings(prev => prev.map(c => {
-      if (c.sellerId === sellerId || c.seller.id === sellerId) {
-        return {
-          ...c,
-          seller: {
-            ...c.seller,
-            verificationStatus: 'verified',
-            verifiedId: true,
-            verifiedPhone: true
-          }
-        };
-      }
-      return c;
-    }));
-  };
-
   const closeReportLocally = (reportIds: string[], status: 'resolved' | 'dismissed', actionTaken: string) => {
     const now = new Date().toISOString();
     setReports(prev => prev.map(r =>
@@ -1672,7 +1654,6 @@ export const MarketplaceProvider: React.FC<{ children: React.ReactNode }> = ({ c
         approvePendingListing,
         rejectPendingListing,
         toggleFeatureListing,
-        verifySellerUser,
         resolveReport,
         dismissReport,
         removeListingForReport,
@@ -1689,6 +1670,8 @@ export const MarketplaceProvider: React.FC<{ children: React.ReactNode }> = ({ c
         availableRoles,
         isProfileModalOpen,
         setIsProfileModalOpen,
+        isVerificationOpen,
+        setIsVerificationOpen,
         saveProfile,
         editingListingId,
         setEditingListingId,

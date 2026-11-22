@@ -28,6 +28,19 @@ function sniffImageType(buf: Buffer): string | null {
   return null;
 }
 
+/** Decode a base64 image data URL and check it really is an image (by its bytes). */
+export function decodeImageDataUrl(dataUrl: string): { data: Buffer; contentType: string } {
+  const match = DATA_URL.exec(dataUrl);
+  if (!match) throw new InvalidPhotoError('Expected an uploaded image.');
+  const data = Buffer.from(match[1], 'base64');
+  if (data.length === 0 || data.length > MAX_PHOTO_BYTES) {
+    throw new InvalidPhotoError(`Each photo must be under ${MAX_PHOTO_BYTES / 1024 / 1024} MB.`);
+  }
+  const contentType = sniffImageType(data);
+  if (!contentType) throw new InvalidPhotoError('One of the photos is not a JPEG, PNG, WebP, GIF or HEIC image.');
+  return { data, contentType };
+}
+
 /**
  * Store any data-URL photos and return the list with them replaced by
  * /api/photos/<id> URLs. Other URLs are passed through unchanged.
@@ -40,12 +53,7 @@ export async function storeDataUrlPhotos(client: pg.PoolClient, photos: string[]
       out.push(photo);
       continue;
     }
-    const data = Buffer.from(match[1], 'base64');
-    if (data.length === 0 || data.length > MAX_PHOTO_BYTES) {
-      throw new InvalidPhotoError(`Each photo must be under ${MAX_PHOTO_BYTES / 1024 / 1024} MB.`);
-    }
-    const contentType = sniffImageType(data);
-    if (!contentType) throw new InvalidPhotoError('One of the photos is not a JPEG, PNG, WebP, GIF or HEIC image.');
+    const { data, contentType } = decodeImageDataUrl(photo);
     const { rows } = await client.query(
       `INSERT INTO photo_blobs (content_type, data, size_bytes, uploaded_by) VALUES ($1, $2, $3, $4) RETURNING id`,
       [contentType, data, data.length, uploadedBy]

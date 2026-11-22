@@ -53,7 +53,8 @@ export const Header: React.FC = () => {
     availableRoles,
     openLoginModal,
     signOut,
-    setIsProfileModalOpen
+    setIsProfileModalOpen,
+    setIsVerificationOpen
   } = useMarketplace();
 
   const isSignedOut = dataSource === 'database' && !authUser;
@@ -452,6 +453,18 @@ export const Header: React.FC = () => {
                       className="w-full text-left px-3 py-2 text-stone-700 hover:bg-stone-100 rounded-xl transition"
                     >
                       Edit profile
+                    </button>
+                  )}
+                  {authUser && (
+                    <button
+                      onClick={() => {
+                        setIsVerificationOpen(true);
+                        setIsUserMenuOpen(false);
+                      }}
+                      className="w-full text-left px-3 py-2 text-stone-700 hover:bg-stone-100 rounded-xl transition flex items-center justify-between"
+                    >
+                      {authUser.verificationLevel === 2 ? 'Verification' : 'Get verified'}
+                      <span className="text-[10px] font-bold text-stone-400">Level {authUser.verificationLevel ?? 0}/2</span>
                     </button>
                   )}
                   <button

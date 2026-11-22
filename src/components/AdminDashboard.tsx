@@ -20,6 +20,7 @@ import { SmartImage } from './ui/SmartImage';
 import { formatCurrency, formatRelativeTime } from '../utils/formatters';
 import { reportsApi } from '../api/reportsApi';
 import { AdminUsersPanel } from './AdminUsersPanel';
+import { AdminVerificationPanel } from './AdminVerificationPanel';
 import type { AdminStats } from '../types';
 
 const DbSchemaModal = lazy(() => import('./DbSchemaModal').then(m => ({ default: m.DbSchemaModal })));
@@ -57,6 +58,8 @@ export const AdminDashboard: React.FC = () => {
   // Seller figures need the users table, so they come from the server.
   const [stats, setStats] = useState<AdminStats | null>(null);
   const [statsError, setStatsError] = useState(false);
+  const [statsVersion, setStatsVersion] = useState(0);
+  const refreshStats = () => setStatsVersion(v => v + 1);
   useEffect(() => {
     if (dataSource !== 'database') return;
     let cancelled = false;
@@ -64,7 +67,7 @@ export const AdminDashboard: React.FC = () => {
       .then(s => { if (!cancelled) { setStats(s); setStatsError(false); } })
       .catch(() => { if (!cancelled) setStatsError(true); });
     return () => { cancelled = true; };
-  }, [dataSource]);
+  }, [dataSource, statsVersion]);
 
   // Offline fallback: derive seller figures from the sellers seen on listings.
   const offlineSellers = useMemo(() => {
@@ -179,6 +182,16 @@ export const AdminDashboard: React.FC = () => {
             All Live Listings Overseer ({listings.length})
           </button>
           <button
+            onClick={() => setActiveTab('verifications')}
+            className={`px-4 py-2 rounded-xl text-xs font-bold transition ${
+              activeTab === 'verifications'
+                ? 'bg-sky-600 text-white'
+                : 'bg-stone-950 text-stone-400 hover:text-white border border-stone-800'
+            }`}
+          >
+            Seller Verifications{stats && stats.pendingVerifications > 0 ? ` (${stats.pendingVerifications})` : ''}
+          </button>
+          <button
             onClick={() => setActiveTab('users')}
             className={`px-4 py-2 rounded-xl text-xs font-bold transition ${
               activeTab === 'users'
@@ -192,6 +205,7 @@ export const AdminDashboard: React.FC = () => {
 
         {/* Tab: Account management */}
         {activeTab === 'users' && <AdminUsersPanel />}
+        {activeTab === 'verifications' && <AdminVerificationPanel onChanged={refreshStats} />}
 
         {/* Tab 1: Moderation Reports */}
         {activeTab === 'reports' && (

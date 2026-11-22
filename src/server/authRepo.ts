@@ -3,6 +3,7 @@ import type { User, UserRole } from '../types.ts';
 import { pool, withTransaction } from './db.ts';
 import { mapUser } from './listingsRepo.ts';
 import { storeDataUrlPhotos } from './photoStore.ts';
+import { handleProfileChangeForVerification } from './verificationCore.ts';
 
 // ==============================================================================
 // Configuration
@@ -200,6 +201,11 @@ export interface ProfileUpdate {
 
 export async function updateProfile(userId: string, update: ProfileUpdate): Promise<User | null> {
   return withTransaction(async client => {
+    const { rows: beforeRows } = await client.query(
+      'SELECT name, phone, verified_id, verified_phone FROM users WHERE id = $1 FOR UPDATE',
+      [userId]
+    );
+    if (!beforeRows[0]) return null;
     const sets: string[] = [];
     const values: unknown[] = [];
     const set = (column: string, value: unknown) => {
@@ -227,7 +233,10 @@ export async function updateProfile(userId: string, update: ProfileUpdate): Prom
       `UPDATE users SET ${sets.join(', ')} WHERE id = $${values.length} RETURNING *`,
       values
     );
-    return rows[0] ? mapUser(rows[0]) : null;
+    if (!rows[0]) return null;
+    await handleProfileChangeForVerification(client, userId, beforeRows[0], rows[0]);
+    const { rows: after } = await client.query('SELECT * FROM users WHERE id = $1', [userId]);
+    return mapUser(after[0]);
   });
 }
 

@@ -19,6 +19,7 @@ export function mapUser(u: any): User {
     verificationStatus: u.verification_status,
     verifiedPhone: !!u.verified_phone,
     verifiedEmail: !!u.verified_email,
+    verificationLevel: Number(u.verification_level ?? 0) as 0 | 1 | 2,
     suspended: !!u.suspended_at,
     verifiedId: !!u.verified_id,
     avatar: u.avatar_url || '',
@@ -294,13 +295,3 @@ export async function incrementCounter(id: string, counter: CounterName, delta: 
   return (res.rowCount ?? 0) > 0;
 }
 
-export async function verifySeller(userId: string): Promise<User | null> {
-  const { rows } = await pool().query(
-    `UPDATE users
-        SET verification_status = 'verified', verified_id = TRUE, verified_phone = TRUE
-      WHERE id = $1
-  RETURNING *`,
-    [userId]
-  );
-  return rows[0] ? mapUser(rows[0]) : null;
-}

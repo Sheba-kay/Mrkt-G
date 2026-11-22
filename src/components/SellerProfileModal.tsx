@@ -13,6 +13,7 @@ import {
 } from 'lucide-react';
 import { useMarketplace } from '../context/MarketplaceContext';
 import { Avatar } from './ui/Avatar';
+import { SellerVerificationBadge } from './ui/VerificationBadge';
 import { MOCK_USERS } from '../data/mockData';
 import { CattleCard } from './CattleCard';
 import { formatRelativeTime } from '../utils/formatters';
@@ -65,12 +66,7 @@ export const SellerProfileModal: React.FC = () => {
               <div>
                 <div className="flex items-center gap-2 flex-wrap">
                   <h2 className="text-xl font-bold text-white">{seller.name}</h2>
-                  {seller.verificationStatus === 'verified' && (
-                    <span className="bg-emerald-950 text-emerald-300 text-xs font-bold px-2.5 py-0.5 rounded-full border border-emerald-800 flex items-center gap-1">
-                      <ShieldCheck className="w-3.5 h-3.5 text-emerald-400" />
-                      Verified Rancher
-                    </span>
-                  )}
+                  <SellerVerificationBadge level={seller.verificationLevel} size="md" />
                 </div>
 
                 {seller.farmName && <p className="text-xs text-amber-400 font-semibold mt-0.5">{seller.farmName}</p>}

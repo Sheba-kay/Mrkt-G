@@ -18,6 +18,7 @@ import { LoginModal } from './components/LoginModal';
 import { Toaster } from './components/ui/Toaster';
 import { ProfileModal } from './components/ProfileModal';
 import { EditListingModal } from './components/EditListingModal';
+import { VerificationCenter } from './components/VerificationCenter';
 import { SmartImage } from './components/ui/SmartImage';
 import type { UserRole } from './types';
 import { Loader2 } from 'lucide-react';
@@ -598,6 +599,7 @@ const MarketplaceContent: React.FC = () => {
       <LoginModal />
       <ProfileModal />
       <EditListingModal />
+      <VerificationCenter />
       <Toaster />
       <SellerProfileModal />
       <SavedSearchesModal />

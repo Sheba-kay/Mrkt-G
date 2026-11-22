@@ -177,7 +177,7 @@ export async function getAdminStats(): Promise<AdminStats> {
       (SELECT COUNT(*) FROM reports WHERE status = 'pending')                    AS pending_reports,
       (SELECT COUNT(*) FROM users WHERE role = 'seller')                         AS total_sellers,
       (SELECT COUNT(*) FROM users WHERE role = 'seller' AND verification_status = 'verified') AS verified_sellers,
-      (SELECT COUNT(*) FROM users WHERE role = 'seller' AND verification_status = 'pending')  AS pending_verifications,
+      (SELECT COUNT(*) FROM verification_requests WHERE status = 'pending')         AS pending_verifications,
       (SELECT COUNT(*) FROM reports
         WHERE status <> 'pending' AND resolved_at >= CURRENT_TIMESTAMP - INTERVAL '30 days') AS reports_resolved_30d
   `);

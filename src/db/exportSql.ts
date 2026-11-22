@@ -18,7 +18,7 @@ export const DB_TABLES_METADATA: DbTableInfo[] = [
     name: 'users',
     category: 'Core Commerce',
     description: 'Pastoralists, commercial ranchers, butcher traders, and admins. Sign in by emailed code; phone is a contact number',
-    columnsCount: 25,
+    columnsCount: 26,
     primaryKey: 'id (VARCHAR)',
     indexesCount: 6,
     foreignKeys: []
@@ -193,6 +193,33 @@ export const DB_TABLES_METADATA: DbTableInfo[] = [
     primaryKey: 'id (VARCHAR)',
     indexesCount: 1,
     foreignKeys: ['users.id (uploaded_by)']
+  },
+  {
+    name: 'verification_requests',
+    category: 'Trust & Compliance',
+    description: 'Seller ID verification submissions: name on ID, NIN last 4 + keyed hash, mobile money number, review outcome',
+    columnsCount: 14,
+    primaryKey: 'id (VARCHAR)',
+    indexesCount: 4,
+    foreignKeys: ['users.id (user_id)', 'users.id (reviewed_by)']
+  },
+  {
+    name: 'verification_documents',
+    category: 'Trust & Compliance',
+    description: 'Private ID images (front, back, selfie), admin-only, deleted 30 days after a decision',
+    columnsCount: 7,
+    primaryKey: 'id (VARCHAR)',
+    indexesCount: 1,
+    foreignKeys: ['verification_requests.id (request_id)']
+  },
+  {
+    name: 'verification_events',
+    category: 'Trust & Compliance',
+    description: 'Audit log of verification actions: submissions, approvals, rejections, phone checks, document views',
+    columnsCount: 7,
+    primaryKey: 'id (VARCHAR)',
+    indexesCount: 1,
+    foreignKeys: ['users.id (user_id)', 'users.id (actor_id)', 'verification_requests.id (request_id)']
   },
   {
     name: 'rate_limits',

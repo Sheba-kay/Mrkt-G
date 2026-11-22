@@ -112,6 +112,20 @@ export function isValidUgandanMobile(raw: string): boolean {
   return /^7\d{8}$/.test(local);
 }
 
+// ------------------------------------------------------------------------------
+// National ID Number (NIN)
+// ------------------------------------------------------------------------------
+
+export const NIN_LENGTH = 14;
+export const NIN_HELP = `Your NIN has exactly ${NIN_LENGTH} letters and numbers, e.g. CM1234567890AB.`;
+
+/** Upper-cased NIN without spaces/dashes if it is exactly 14 letters/digits, else null. */
+export function normalizeNin(raw: unknown): string | null {
+  if (typeof raw !== 'string') return null;
+  const nin = raw.replace(/[\s-]/g, '').toUpperCase();
+  return new RegExp(`^[A-Z0-9]{${NIN_LENGTH}}$`).test(nin) ? nin : null;
+}
+
 export const EMAIL_PATTERN = /^[^\s@]+@[^\s@]+\.[^\s@]{2,}$/;
 export const isValidEmail = (raw: string) => raw.trim().length <= 254 && EMAIL_PATTERN.test(raw.trim());
 

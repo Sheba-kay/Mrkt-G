@@ -3,6 +3,8 @@ import { Search, ShieldCheck, Ban, RotateCcw, Trash2, Loader2, BadgeCheck } from
 import { adminApi, type AdminUserRow } from '../api/adminApi';
 import { useMarketplace } from '../context/MarketplaceContext';
 import { toast } from './ui/Toaster';
+import { verificationApi } from '../api/verificationApi';
+import { VerificationLevelPill } from './ui/VerificationBadge';
 import { formatRelativeTime } from '../utils/formatters';
 import type { UserRole } from '../types';
 
@@ -80,12 +82,40 @@ export const AdminUsersPanel: React.FC = () => {
     run(row.user.id, async () => { await adminApi.deleteUser(row.user.id); }, true);
   };
 
-  const verify = (row: AdminUserRow) => {
-    if (!window.confirm(`Mark ${row.user.name} as a verified seller?`)) return;
-    run(row.user.id, async () => {
-      const user = await adminApi.verifySeller(row.user.id);
-      return { ...row, user: { ...row.user, ...user, email: row.user.email } };
-    }, true);
+  /** Level 1: record a phone call confirming the seller owns the number. */
+  const confirmPhone = async (row: AdminUserRow) => {
+    const note = window.prompt(
+      `Call ${row.user.name} on ${row.user.phone}.\n\nIf the account owner answered and confirmed, describe the call (saved in the audit log):`,
+      'Called, owner answered and confirmed'
+    );
+    if (!note) return;
+    setBusyId(row.user.id);
+    try {
+      await verificationApi.setPhone(row.user.id, true, note);
+      toast.success(`${row.user.name}'s phone is confirmed (Level 1).`);
+      await load(query, roleFilter);
+    } catch (err: any) {
+      toast.error(err?.message || 'Could not confirm the phone.');
+    } finally {
+      setBusyId(null);
+    }
+  };
+
+  /** Remove the ID-verified badge, e.g. after an upheld fraud report. */
+  const revokeId = async (row: AdminUserRow) => {
+    const reason = window.prompt(`Remove ${row.user.name}'s verified badge?\n\nReason (the seller will see it):`);
+    if (!reason) return;
+    setBusyId(row.user.id);
+    try {
+      await verificationApi.revoke(row.user.id, reason);
+      toast.success('Verified badge removed.');
+      await load(query, roleFilter);
+      reloadData();
+    } catch (err: any) {
+      toast.error(err?.message || 'Could not remove the badge.');
+    } finally {
+      setBusyId(null);
+    }
   };
 
   return (
@@ -131,9 +161,7 @@ export const AdminUsersPanel: React.FC = () => {
                   <div className="flex items-center gap-2 flex-wrap">
                     <span className="font-bold text-sm text-white truncate">{u.name}</span>
                     <span className={`text-[10px] font-bold uppercase px-2 py-0.5 rounded-full border ${ROLE_STYLES[u.role]}`}>{u.role}</span>
-                    {u.verificationStatus === 'verified' && (
-                      <span className="text-[10px] text-emerald-400 flex items-center gap-0.5"><BadgeCheck className="w-3 h-3" /> verified</span>
-                    )}
+                    <VerificationLevelPill level={u.verificationLevel ?? 0} />
                     {row.suspendedAt && (
                       <span className="text-[10px] font-bold uppercase px-2 py-0.5 rounded-full bg-rose-600 text-white">suspended</span>
                     )}
@@ -164,9 +192,16 @@ export const AdminUsersPanel: React.FC = () => {
                       <option value="seller">Seller</option>
                       <option value="admin">Admin</option>
                     </select>
-                    {u.role === 'seller' && u.verificationStatus !== 'verified' && (
-                      <button disabled={busy} onClick={() => verify(row)} className="px-2.5 py-1 rounded-lg text-xs font-bold bg-emerald-700 hover:bg-emerald-600 text-white flex items-center gap-1">
-                        <ShieldCheck className="w-3.5 h-3.5" /> Verify
+                    {!u.verifiedPhone && (
+                      <button disabled={busy} onClick={() => confirmPhone(row)} title="Record a phone call confirming they own this number"
+                        className="px-2.5 py-1 rounded-lg text-xs font-bold bg-emerald-700 hover:bg-emerald-600 text-white flex items-center gap-1">
+                        <ShieldCheck className="w-3.5 h-3.5" /> Confirm phone
+                      </button>
+                    )}
+                    {u.verificationLevel === 2 && (
+                      <button disabled={busy} onClick={() => revokeId(row)}
+                        className="px-2.5 py-1 rounded-lg text-xs font-bold bg-stone-700 hover:bg-stone-600 text-white">
+                        Revoke ID badge
                       </button>
                     )}
                     {row.suspendedAt ? (

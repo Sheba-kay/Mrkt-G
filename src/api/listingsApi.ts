@@ -50,8 +50,5 @@ export const listingsApi = {
     request<void>(`/api/listings/${encodeURIComponent(id)}/counters`, {
       method: 'POST',
       body: JSON.stringify({ counter, delta })
-    }),
-
-  verifySeller: (userId: string) =>
-    request<User>(`/api/users/${encodeURIComponent(userId)}/verify`, { method: 'POST' })
+    })
 };

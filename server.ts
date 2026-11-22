@@ -20,6 +20,7 @@ import { rateLimit, purgeExpiredRateLimits } from './src/server/rateLimit.ts';
 import { inboxRouter } from './src/server/inboxRoutes.ts';
 import { photosRouter, purgeOrphanedPhotos } from './src/server/photoStore.ts';
 import { adminUsersRouter } from './src/server/adminUsers.ts';
+import { verificationRouter, purgeVerificationDocuments } from './src/server/verification.ts';
 
 
 const app = express();
@@ -72,6 +73,7 @@ if (process.env.TRUST_PROXY) {
 app.use('/api/ai', express.json({ limit: '12mb' }));
 app.use('/api/listings', express.json({ limit: '15mb' }));
 app.use('/api/auth/me', express.json({ limit: '5mb' }));
+app.use('/api/verification', express.json({ limit: '15mb' })); // three ID photos
 app.use(express.json({ limit: '100kb' }));
 
 // ==============================================================================
@@ -221,6 +223,7 @@ app.use('/api', reportsRouter);
 app.use('/api', inboxRouter);
 app.use('/api', photosRouter);
 app.use('/api', adminUsersRouter);
+app.use('/api', verificationRouter);
 
 // API 1: AI Cattle Weight, Conformation & Biometric Estimation
 app.post('/api/ai/estimate-weight', async (req, res) => {
@@ -455,6 +458,7 @@ async function startServer() {
     purgeExpiredAuthRows().catch(() => {});
     purgeExpiredRateLimits().catch(() => {});
     purgeOrphanedPhotos().catch(() => {});
+    purgeVerificationDocuments().catch(() => {});
   }, 60 * 60_000).unref();
 
   app.listen(PORT, '0.0.0.0', () => {

@@ -23,6 +23,5 @@ export const adminApi = {
     request<AdminUserRow>(`/api/admin/users/${enc(id)}`, { method: 'PATCH', body: JSON.stringify({ role }) }),
   setSuspended: (id: string, suspended: boolean, reason?: string) =>
     request<AdminUserRow>(`/api/admin/users/${enc(id)}`, { method: 'PATCH', body: JSON.stringify({ suspended, reason }) }),
-  deleteUser: (id: string) => request<void>(`/api/admin/users/${enc(id)}`, { method: 'DELETE' }),
-  verifySeller: (id: string) => request<User>(`/api/users/${enc(id)}/verify`, { method: 'POST' })
+  deleteUser: (id: string) => request<void>(`/api/admin/users/${enc(id)}`, { method: 'DELETE' })
 };

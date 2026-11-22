@@ -3,6 +3,7 @@ import type { UserRole } from '../types.ts';
 import { pool, withTransaction, handleDbError, ID_PATTERN, toNum, toIso, toOptIso } from './db.ts';
 import { requireRole } from './auth.ts';
 import { mapUser } from './listingsRepo.ts';
+import { revokeIdVerification } from './verificationCore.ts';
 
 // Account management for administrators: search users, change roles, suspend
 // or reinstate, and delete accounts. Admins can't act on their own account, so
@@ -85,6 +86,7 @@ adminUsersRouter.patch('/admin/users/:id', async (req, res) => {
         // Sign them out everywhere and drop any pending sign-in codes.
         await client.query('DELETE FROM user_sessions WHERE user_id = $1', [id]);
         await client.query('DELETE FROM otp_codes WHERE email = (SELECT email FROM users WHERE id = $1)', [id]);
+        await revokeIdVerification(client, id, { actorId: req.user!.id, reason: `Account suspended${reason ? `: ${reason}` : ''}` });
       } else if (suspended === false) {
         await client.query('UPDATE users SET suspended_at = NULL, suspended_reason = NULL WHERE id = $1', [id]);
       }
