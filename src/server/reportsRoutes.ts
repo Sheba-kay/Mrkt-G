@@ -10,7 +10,7 @@ import {
 } from './reportsRepo.ts';
 import { handleDbError, ID_PATTERN } from './db.ts';
 import { requireAuth, requireRole } from './auth.ts';
-import { cleanText, TEXT_LIMITS } from '../shared/validation.ts';
+import { cleanText, validateReport } from '../shared/validation.ts';
 
 // Any signed-in user may file a report (as themselves). Reading reports,
 // moderating them and the admin statistics are admin-only.
@@ -19,9 +19,10 @@ const isId = (v: unknown): v is string => typeof v === 'string' && ID_PATTERN.te
 const isText = (v: unknown, max: number): v is string =>
   typeof v === 'string' && v.trim().length > 0 && v.length <= max;
 
-function validateNewReport(body: any): { value?: NewReport; errors: string[] } {
+function validateNewReport(body: any): { value?: NewReport; errors: string[]; fields?: Record<string, string> } {
   const errors: string[] = [];
   if (!body || typeof body !== 'object') return { errors: ['Request body must be a JSON object.'] };
+  const fields = validateReport(body) as Record<string, string>;
 
   if (body.id !== undefined && !isId(body.id)) errors.push('id must be 1-64 letters, digits, - or _.');
   if (!isId(body.sellerId)) errors.push('sellerId is required.');
@@ -29,14 +30,9 @@ function validateNewReport(body: any): { value?: NewReport; errors: string[] } {
   if (body.cattleTitle !== undefined && body.cattleTitle !== null && !isText(body.cattleTitle, 255)) {
     errors.push('cattleTitle must be at most 255 characters.');
   }
-  if (!isText(body.reason, 150)) errors.push('Choose a reason for the report.');
-  if (typeof body.details !== 'string' || cleanText(body.details, true).length < TEXT_LIMITS.reportMin) {
-    errors.push(`Explain what is wrong (at least ${TEXT_LIMITS.reportMin} characters).`);
-  } else if (body.details.length > TEXT_LIMITS.reportMax) {
-    errors.push(`Keep the explanation under ${TEXT_LIMITS.reportMax} characters.`);
-  }
+  errors.push(...Object.values(fields));
 
-  if (errors.length) return { errors };
+  if (errors.length) return { errors, fields };
   return {
     errors,
     value: {
@@ -63,8 +59,8 @@ reportsRouter.get('/reports', requireRole('admin'), async (_req, res) => {
 });
 
 reportsRouter.post('/reports', requireAuth, async (req, res) => {
-  const { value, errors } = validateNewReport(req.body);
-  if (!value) return res.status(400).json({ error: errors[0] ?? 'Invalid report.', details: errors });
+  const { value, errors, fields } = validateNewReport(req.body);
+  if (!value) return res.status(400).json({ error: errors[0] ?? 'Invalid report.', details: errors, fields });
   if (value.sellerId === req.user!.id) return res.status(400).json({ error: 'You cannot report yourself.' });
   try {
     res.status(201).json(await createReport({ ...value, reporterId: req.user!.id }));

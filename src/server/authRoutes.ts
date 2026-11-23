@@ -23,11 +23,12 @@ import { requireAuth, readSessionToken, setSessionCookie, clearSessionCookie } f
 import { rateLimit } from './rateLimit.ts';
 import { handleDbError } from './db.ts';
 import { InvalidPhotoError } from './photoStore.ts';
+import { cleanText, validateProfileFields } from '../shared/validation.ts';
 
 const IS_PRODUCTION = process.env.NODE_ENV === 'production';
 
 const invalidEmail = (res: express.Response) =>
-  res.status(400).json({ error: 'Enter a valid email address.' });
+  res.status(400).json({ error: 'Enter a valid email address.', fields: { email: 'Enter a complete email address, e.g. name@gmail.com.' } });
 
 /** Contact number on the profile: any allowed-country mobile number. */
 function parsePhone(raw: unknown): string | null {
@@ -35,17 +36,22 @@ function parsePhone(raw: unknown): string | null {
   return phone && isAllowedCountry(phone) ? phone : null;
 }
 
-function parseProfile(raw: any): { profile?: SignupProfile; errors: string[] } {
-  const errors: string[] = [];
-  const name = typeof raw?.name === 'string' ? raw.name.trim().replace(/\s+/g, ' ') : '';
+/** 400 with the first message, all messages, and a per-field map for inline form errors. */
+const invalidFields = (res: express.Response, fields: Record<string, string | undefined>) => {
+  const clean = Object.fromEntries(Object.entries(fields).filter(([, v]) => !!v)) as Record<string, string>;
+  const details = Object.values(clean);
+  return res.status(400).json({ error: details[0], details, fields: clean });
+};
+
+function parseProfile(raw: any): { profile?: SignupProfile; fields: Record<string, string | undefined> } {
+  const fields: Record<string, string | undefined> = validateProfileFields(raw ?? {}, { requireRole: true });
+  const name = typeof raw?.name === 'string' ? cleanText(raw.name) : '';
   const district = typeof raw?.district === 'string' ? raw.district.trim() : '';
   const phone = parsePhone(raw?.phone);
-  const role = raw?.role;
-  if (name.length < 2 || name.length > 100) errors.push('Enter your name (2-100 characters).');
-  if (!phone) errors.push('Enter a valid Ugandan mobile number, e.g. 0772 123456.');
-  if (district.length < 2 || district.length > 100) errors.push('Choose your district.');
-  if (role !== 'buyer' && role !== 'seller') errors.push("Choose whether you want to buy or sell.");
-  return errors.length ? { errors } : { errors, profile: { name, phone: phone!, district, role } };
+  if (!fields.phone && !phone) fields.phone = 'Enter a valid Ugandan mobile number, e.g. 0772 123456.';
+  if (!fields.district && district.length > 100) fields.district = 'Choose your district.';
+  if (Object.values(fields).some(Boolean)) return { fields };
+  return { fields, profile: { name, phone: phone!, district, role: raw.role } };
 }
 
 export const authRouter = express.Router();
@@ -105,7 +111,7 @@ authRouter.post('/auth/verify-otp', verifyOtpLimiter, async (req, res) => {
   const email = normalizeEmail(req.body?.email);
   if (!email) return invalidEmail(res);
   const code = typeof req.body?.code === 'string' ? req.body.code.replace(/\s/g, '') : '';
-  if (!/^\d{6}$/.test(code)) return res.status(400).json({ error: 'Enter the 6-digit code from the email.' });
+  if (!/^\d{6}$/.test(code)) return res.status(400).json({ error: 'Enter the 6-digit code from the email.', fields: { code: 'Enter the 6-digit code from the email.' } });
 
   try {
     const check = await checkOtp(email, code);
@@ -130,8 +136,8 @@ authRouter.post('/auth/verify-otp', verifyOtpLimiter, async (req, res) => {
     }
     if (!user) {
       if (!req.body?.profile) return res.json({ status: 'profile_required' });
-      const { profile, errors } = parseProfile(req.body.profile);
-      if (!profile) return res.status(400).json({ error: errors[0], details: errors });
+      const { profile, fields } = parseProfile(req.body.profile);
+      if (!profile) return invalidFields(res, fields);
       if (!(await consumeOtp(check.otpId))) return res.status(400).json({ error: 'This code was already used.', codeExpired: true });
       user = await createUser(email, profile);
     } else {
@@ -166,44 +172,40 @@ authRouter.post('/auth/logout', async (req, res) => {
 authRouter.patch('/auth/me', requireAuth, async (req, res) => {
   const body = req.body ?? {};
   const update: ProfileUpdate = {};
-  const errors: string[] = [];
-  const optionalText = (key: string, max: number): string | null | undefined => {
+  const fields: Record<string, string | undefined> = validateProfileFields(body, { partial: true });
+  const optionalText = (key: 'farmName' | 'bio', multiline = false): string | null | undefined => {
     const v = body[key];
-    if (v === undefined) return undefined;
+    if (v === undefined || fields[key]) return undefined;
     if (v === null || (typeof v === 'string' && v.trim() === '')) return null;
-    if (typeof v !== 'string' || v.trim().length > max) {
-      errors.push(`${key} must be at most ${max} characters.`);
+    if (typeof v !== 'string') {
+      fields[key] = 'Must be text.';
       return undefined;
     }
-    return v.trim();
+    return cleanText(v, multiline);
   };
 
-  if (body.name !== undefined) {
-    const name = typeof body.name === 'string' ? body.name.trim().replace(/\s+/g, ' ') : '';
-    if (name.length < 2 || name.length > 100) errors.push('Name must be 2-100 characters.');
-    else update.name = name;
-  }
-  if (body.phone !== undefined) {
+  if (body.name !== undefined && !fields.name) update.name = cleanText(body.name);
+  if (body.phone !== undefined && !fields.phone) {
     const phone = parsePhone(body.phone);
-    if (!phone) errors.push('Enter a valid Ugandan mobile number, e.g. 0772 123456.');
+    if (!phone) fields.phone = 'Enter a valid Ugandan mobile number, e.g. 0772 123456.';
     else update.phone = phone;
   }
-  if (body.district !== undefined) {
-    const district = typeof body.district === 'string' ? body.district.trim() : '';
-    if (district.length < 2 || district.length > 100) errors.push('Choose your district.');
+  if (body.district !== undefined && !fields.district) {
+    const district = String(body.district).trim();
+    if (district.length > 100) fields.district = 'Choose your district.';
     else update.district = district;
   }
-  const farmName = optionalText('farmName', 255);
+  const farmName = optionalText('farmName');
   if (farmName !== undefined) update.farmName = farmName;
-  const bio = optionalText('bio', 1000);
+  const bio = optionalText('bio', true);
   if (bio !== undefined) update.bio = bio;
   if (body.avatar !== undefined) {
     if (body.avatar === null) update.avatar = null;
     else if (typeof body.avatar === 'string' && /^data:image\/[a-z+.-]+;base64,/.test(body.avatar) && body.avatar.length <= 4_200_000) {
       update.avatar = body.avatar;
-    } else errors.push('avatar must be an uploaded image (max ~3 MB) or null.');
+    } else fields.avatar = 'Choose a photo (JPEG, PNG or WebP, up to about 3 MB).';
   }
-  if (errors.length) return res.status(400).json({ error: errors[0], details: errors });
+  if (Object.values(fields).some(Boolean)) return invalidFields(res, fields);
 
   try {
     const user = await updateProfile(req.user!.id, update);

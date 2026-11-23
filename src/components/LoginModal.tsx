@@ -5,7 +5,8 @@ import { authApi, type SignupProfile } from '../api/authApi';
 import { ApiError } from '../api/listingsApi';
 import { DISTRICTS } from '../data/mockData';
 import { suggestEmailFix } from '../utils/emailTypos';
-import { isValidUgandanMobile, isValidEmail } from '../shared/validation';
+import { emailError, validateProfileFields, TEXT_LIMITS, type ProfileField } from '../shared/validation';
+import { FieldError, invalid, errorRing, useFieldErrors } from './ui/Field';
 
 type Step = 'email' | 'code' | 'profile';
 
@@ -28,6 +29,11 @@ export const LoginModal: React.FC = () => {
   const [typoAccepted, setTypoAccepted] = useState<string | null>(null);
   const codeInputRef = useRef<HTMLInputElement>(null);
 
+  const emailForm = useFieldErrors<'email'>({ email: emailError(emailInput) });
+  const profileForm = useFieldErrors<ProfileField>(validateProfileFields(profile, { requireRole: true }));
+  const resetEmailForm = emailForm.reset;
+  const resetProfileForm = profileForm.reset;
+
   // Reset whenever the modal opens.
   useEffect(() => {
     if (isLoginModalOpen) {
@@ -36,8 +42,10 @@ export const LoginModal: React.FC = () => {
       setDevCode(null);
       setError(null);
       setBusy(false);
+      resetEmailForm();
+      resetProfileForm();
     }
-  }, [isLoginModalOpen]);
+  }, [isLoginModalOpen, resetEmailForm, resetProfileForm]);
 
   // Resend countdown.
   useEffect(() => {
@@ -66,7 +74,7 @@ export const LoginModal: React.FC = () => {
       if (err instanceof ApiError && err.status === 429 && step === 'code') {
         // Cooldown while already on the code step: keep the existing code.
         setError(err.message);
-      } else {
+      } else if (!(err instanceof ApiError && step === 'email' && emailForm.fromServer(err.fields))) {
         setError(errorMessage(err));
       }
     } finally {
@@ -85,7 +93,8 @@ export const LoginModal: React.FC = () => {
         completeSignIn(res.user);
       }
     } catch (err) {
-      setError(errorMessage(err));
+      const onProfileFields = err instanceof ApiError && step === 'profile' && profileForm.fromServer(err.fields);
+      if (!onProfileFields) setError(errorMessage(err));
       // Expired/locked code: send the user back to request a new one.
       if (err instanceof ApiError && (err as any).status === 400 && /expired|Request a new code|already used/i.test(err.message)) {
         setStep('code');
@@ -100,11 +109,8 @@ export const LoginModal: React.FC = () => {
 
   const onEmailSubmit = (e: React.FormEvent) => {
     e.preventDefault();
-    if (!emailInput.trim()) return;
-    if (!isValidEmail(emailInput)) {
-      setError('Enter a complete email address, e.g. name@gmail.com.');
-      return;
-    }
+    setError(null);
+    if (!emailForm.check()) return;
     if (typoSuggestion) {
       setError(null);
       return; // ask first: "Did you mean …?"
@@ -115,15 +121,25 @@ export const LoginModal: React.FC = () => {
   const onCodeSubmit = (e: React.FormEvent) => {
     e.preventDefault();
     if (/^\d{6}$/.test(code)) void verify();
+    else {
+      setError(`Enter all 6 digits from the email (${code.length} so far).`);
+      codeInputRef.current?.focus();
+    }
   };
 
   const onProfileSubmit = (e: React.FormEvent) => {
     e.preventDefault();
-    if (profile.name.trim().length < 2) return setError('Enter your name.');
-    if (!isValidUgandanMobile(profile.phone)) return setError('Enter a valid Ugandan mobile number, e.g. 0772 123456.');
-    if (!profile.district) return setError('Choose your district.');
+    setError(null);
+    if (!profileForm.check()) return;
     void verify({ ...profile, name: profile.name.trim() });
   };
+
+  const setProfileField = (k: 'name' | 'phone' | 'district', value: string) => {
+    setProfile(p => ({ ...p, [k]: value }));
+    profileForm.changed(k);
+  };
+  const emailShown = emailForm.errorFor('email') ?? (step === 'email' && error ? error : undefined);
+  const codeShown = step === 'code' && error ? error : undefined;
 
   const header = {
     email: { icon: <Mail className="w-5 h-5" />, title: 'Sign in with your email', sub: "We'll email you a 6-digit code" },
@@ -168,7 +184,7 @@ export const LoginModal: React.FC = () => {
         )}
 
         {step === 'email' && (
-          <form onSubmit={onEmailSubmit} className="mt-4 space-y-4">
+          <form ref={emailForm.formRef} noValidate onSubmit={onEmailSubmit} className="mt-4 space-y-4">
             <div>
               <label htmlFor="login-email" className="text-xs font-bold text-stone-300 block mb-1.5">Email address</label>
               <input
@@ -179,10 +195,14 @@ export const LoginModal: React.FC = () => {
                 autoFocus
                 placeholder="you@example.com"
                 value={emailInput}
-                onChange={e => setEmailInput(e.target.value)}
-                className={inputClass}
+                onChange={e => { setEmailInput(e.target.value); emailForm.changed('email'); setError(null); }}
+                onBlur={emailForm.blur('email', emailInput)}
+                {...invalid('login-email', emailShown)}
+                className={inputClass + errorRing(emailShown)}
               />
-              <p className="text-[11px] text-stone-500 mt-1.5">No password needed. New here? We'll set up your account.</p>
+              {emailShown
+                ? <FieldError id="login-email" message={emailShown} />
+                : <p className="text-[11px] text-stone-500 mt-1.5">No password needed. New here? We'll set up your account.</p>}
             </div>
             {typoSuggestion && (
               <div className="text-xs text-amber-200 bg-amber-500/10 border border-amber-500/30 rounded-xl px-3 py-2 space-y-1.5">
@@ -197,10 +217,9 @@ export const LoginModal: React.FC = () => {
                 </div>
               </div>
             )}
-            {error && <p className="text-xs text-rose-400">{error}</p>}
             <button
               type="submit"
-              disabled={busy || !emailInput.trim() || !!typoSuggestion}
+              disabled={busy || !!typoSuggestion}
               className="w-full bg-emerald-600 hover:bg-emerald-500 disabled:opacity-50 text-white font-bold py-2.5 rounded-xl text-sm flex items-center justify-center gap-2"
             >
               {busy && <Loader2 className="w-4 h-4 animate-spin" />}
@@ -210,7 +229,7 @@ export const LoginModal: React.FC = () => {
         )}
 
         {step === 'code' && (
-          <form onSubmit={onCodeSubmit} className="mt-4 space-y-4">
+          <form noValidate onSubmit={onCodeSubmit} className="mt-4 space-y-4">
             {devCode && (
               <p className="text-[11px] text-cyan-300 bg-cyan-500/10 border border-cyan-500/30 rounded-xl px-3 py-2">
                 Development mode — no email was sent. Your code is <strong className="font-mono">{devCode}</strong>.
@@ -228,14 +247,15 @@ export const LoginModal: React.FC = () => {
                 maxLength={6}
                 placeholder="••••••"
                 value={code}
-                onChange={e => setCode(e.target.value.replace(/\D/g, '').slice(0, 6))}
-                className={`${inputClass} font-mono text-lg tracking-[0.5em] text-center`}
+                onChange={e => { setCode(e.target.value.replace(/\D/g, '').slice(0, 6)); setError(null); }}
+                {...invalid('login-code', codeShown)}
+                className={`${inputClass} font-mono text-lg tracking-[0.5em] text-center${errorRing(codeShown)}`}
               />
+              <FieldError id="login-code" message={codeShown} />
             </div>
-            {error && <p className="text-xs text-rose-400">{error}</p>}
             <button
               type="submit"
-              disabled={busy || code.length !== 6}
+              disabled={busy}
               className="w-full bg-emerald-600 hover:bg-emerald-500 disabled:opacity-50 text-white font-bold py-2.5 rounded-xl text-sm flex items-center justify-center gap-2"
             >
               {busy && <Loader2 className="w-4 h-4 animate-spin" />}
@@ -244,7 +264,7 @@ export const LoginModal: React.FC = () => {
             <div className="flex items-center justify-between text-xs">
               <button
                 type="button"
-                onClick={() => { setStep('email'); setError(null); }}
+                onClick={() => { setStep('email'); setError(null); resetEmailForm(); }}
                 className="text-stone-400 hover:text-white flex items-center gap-1"
               >
                 <ArrowLeft className="w-3.5 h-3.5" /> Change email
@@ -262,7 +282,7 @@ export const LoginModal: React.FC = () => {
         )}
 
         {step === 'profile' && (
-          <form onSubmit={onProfileSubmit} className="mt-4 space-y-4">
+          <form ref={profileForm.formRef} noValidate onSubmit={onProfileSubmit} className="mt-4 space-y-4">
             <div>
               <label htmlFor="signup-name" className="text-xs font-bold text-stone-300 block mb-1.5">Your name or farm name</label>
               <input
@@ -270,11 +290,14 @@ export const LoginModal: React.FC = () => {
                 type="text"
                 autoComplete="name"
                 autoFocus
-                maxLength={100}
+                maxLength={TEXT_LIMITS.nameMax}
                 value={profile.name}
-                onChange={e => setProfile(p => ({ ...p, name: e.target.value }))}
-                className={inputClass}
+                onChange={e => setProfileField('name', e.target.value)}
+                onBlur={profileForm.blur('name', profile.name)}
+                {...invalid('signup-name', profileForm.errorFor('name'))}
+                className={inputClass + errorRing(profileForm.errorFor('name'))}
               />
+              <FieldError id="signup-name" message={profileForm.errorFor('name')} />
             </div>
             <div>
               <label htmlFor="signup-phone" className="text-xs font-bold text-stone-300 block mb-1.5">Mobile number</label>
@@ -285,22 +308,28 @@ export const LoginModal: React.FC = () => {
                 autoComplete="tel"
                 placeholder="0772 123456"
                 value={profile.phone}
-                onChange={e => setProfile(p => ({ ...p, phone: e.target.value }))}
-                className={inputClass}
+                onChange={e => setProfileField('phone', e.target.value)}
+                onBlur={profileForm.blur('phone', profile.phone)}
+                {...invalid('signup-phone', profileForm.errorFor('phone'))}
+                className={inputClass + errorRing(profileForm.errorFor('phone'))}
               />
-              <p className="text-[11px] text-stone-500 mt-1.5">Shown to people you trade with so they can call you.</p>
+              {profileForm.errorFor('phone')
+                ? <FieldError id="signup-phone" message={profileForm.errorFor('phone')} />
+                : <p className="text-[11px] text-stone-500 mt-1.5">Shown to people you trade with so they can call you.</p>}
             </div>
             <div>
               <label htmlFor="signup-district" className="text-xs font-bold text-stone-300 block mb-1.5">District</label>
               <select
                 id="signup-district"
                 value={profile.district}
-                onChange={e => setProfile(p => ({ ...p, district: e.target.value }))}
-                className={inputClass}
+                onChange={e => setProfileField('district', e.target.value)}
+                {...invalid('signup-district', profileForm.errorFor('district'))}
+                className={inputClass + errorRing(profileForm.errorFor('district'))}
               >
                 <option value="">Choose district…</option>
                 {DISTRICTS.map(d => <option key={d} value={d}>{d}</option>)}
               </select>
+              <FieldError id="signup-district" message={profileForm.errorFor('district')} />
             </div>
             <fieldset>
               <legend className="text-xs font-bold text-stone-300 mb-1.5">I want to</legend>
@@ -323,7 +352,7 @@ export const LoginModal: React.FC = () => {
               </div>
               <p className="text-[11px] text-stone-500 mt-1.5">Buyers can start selling later at any time.</p>
             </fieldset>
-            {error && <p className="text-xs text-rose-400">{error}</p>}
+            {error && <p className="text-xs text-rose-400" role="alert">{error}</p>}
             <button
               type="submit"
               disabled={busy}

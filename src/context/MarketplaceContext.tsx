@@ -100,7 +100,7 @@ interface MarketplaceContextType {
   acceptOffer: (conversationId: string) => void;
   declineOffer: (conversationId: string) => void;
   completeDeal: (conversationId: string) => void;
-  addReview: (sellerId: string, cattleId: string, cattleTitle: string, rating: number, comment: string) => void;
+  addReview: (sellerId: string, cattleId: string, cattleTitle: string, rating: number, comment: string) => Promise<void>;
   submitReport: (data: { sellerId: string; sellerName: string; cattleId?: string; cattleTitle?: string; reason: string; details: string }) => void;
   
   // Listing Management (Seller / Admin)
@@ -1277,9 +1277,10 @@ export const MarketplaceProvider: React.FC<{ children: React.ReactNode }> = ({ c
     }, 1000);
   };
 
-  const addReview = (sellerId: string, cattleId: string, cattleTitle: string, rating: number, comment: string) => {
+  /** Resolves when saved; rejects with the ApiError (field errors are shown by the form). */
+  const addReview = async (sellerId: string, cattleId: string, cattleTitle: string, rating: number, comment: string): Promise<void> => {
     if (isLiveNow()) {
-      inboxApi.createReview({ cattleId, rating, comment })
+      return inboxApi.createReview({ cattleId, rating, comment })
         .then(({ review, sellerRating, sellerReviewCount }) => {
           setReviews(prev => [review, ...prev]);
           // Every listing embeds its seller: refresh the seller's rating everywhere.
@@ -1293,8 +1294,10 @@ export const MarketplaceProvider: React.FC<{ children: React.ReactNode }> = ({ c
             confetti({ particleCount: 50, spread: 60, origin: { y: 0.7 } });
           } catch {}
         })
-        .catch(err => toast.error(`Could not save your review: ${err?.message || 'Unknown error'}`));
-      return;
+        .catch(err => {
+          if (!err?.fields) toast.error(`Could not save your review: ${err?.message || 'Unknown error'}`);
+          throw err;
+        });
     }
     const newRev: Review = {
       id: `rev-${Date.now()}`,

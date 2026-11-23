@@ -3,8 +3,9 @@ import { X, Loader2, ShieldCheck, Phone, Mail, Check, Clock, AlertTriangle, Came
 import { useMarketplace } from '../context/MarketplaceContext';
 import { verificationApi, type MyVerification } from '../api/verificationApi';
 import { compressImage } from '../utils/imageCompress';
-import { isValidUgandanMobile, normalizeNin, NIN_HELP, NIN_LENGTH } from '../shared/validation';
+import { normalizeNin, NIN_LENGTH, validateVerificationRequest, type VerificationField } from '../shared/validation';
 import { toast } from './ui/Toaster';
+import { FieldError, invalid, errorRing, useFieldErrors } from './ui/Field';
 
 const input =
   'w-full bg-stone-950 border border-stone-800 rounded-xl px-3 py-2.5 text-sm text-white placeholder:text-stone-600 focus:outline-none focus:border-emerald-500';
@@ -42,8 +43,13 @@ export const VerificationCenter: React.FC = () => {
   const [preparing, setPreparing] = useState<DocKey | null>(null);
   const [consent, setConsent] = useState(false);
   const [busy, setBusy] = useState(false);
-  const [errors, setErrors] = useState<Record<string, string>>({});
+  const [submitError, setSubmitError] = useState<string | null>(null);
   const fileRefs = useRef<Partial<Record<DocKey, HTMLInputElement | null>>>({});
+  const form = useFieldErrors<VerificationField>(
+    validateVerificationRequest({ fullName, nin, mobileMoneyNumber: momo, consent, ...docs })
+  );
+  const { reset: resetForm } = form;
+  const err = form.errorFor;
 
   const load = async () => {
     setLoading(true);
@@ -69,9 +75,10 @@ export const VerificationCenter: React.FC = () => {
     setMomo(authUser.phone);
     setDocs({});
     setConsent(false);
-    setErrors({});
+    setSubmitError(null);
+    resetForm();
     void load();
-  }, [isVerificationOpen, authUser?.id]);
+  }, [isVerificationOpen, authUser?.id, resetForm]);
 
   if (!isVerificationOpen || !authUser) return null;
   const close = () => setIsVerificationOpen(false);
@@ -82,7 +89,7 @@ export const VerificationCenter: React.FC = () => {
     try {
       const url = await compressImage(file, { maxDimension: 1600, quality: 0.85 });
       setDocs(d => ({ ...d, [key]: url }));
-      setErrors(e => ({ ...e, [key]: '' }));
+      form.changed(key);
     } catch (err: any) {
       toast.error(err?.message || 'Could not use that photo.');
     } finally {
@@ -92,18 +99,9 @@ export const VerificationCenter: React.FC = () => {
 
   const submit = async (e: React.FormEvent) => {
     e.preventDefault();
+    setSubmitError(null);
+    if (!form.check()) return;
     const cleanNin = normalizeNin(nin);
-    const next: Record<string, string> = {};
-    if (fullName.trim().length < 3) next.fullName = 'Enter your full name exactly as on your ID.';
-    if (!cleanNin) next.nin = NIN_HELP;
-    if (!isValidUgandanMobile(momo)) next.momo = 'Enter the MTN or Airtel Money number registered in your name.';
-    for (const d of DOCS) if (!docs[d.key]) next[d.key] = `Add a photo: ${d.label.toLowerCase()}.`;
-    if (!consent) next.consent = 'Please agree so we can check your documents.';
-    setErrors(next);
-    if (Object.keys(next).length) {
-      toast.error(Object.values(next)[0]);
-      return;
-    }
     setBusy(true);
     try {
       await verificationApi.submit({ fullName: fullName.trim(), nin: cleanNin!, mobileMoneyNumber: momo, idFront: docs.idFront!, idBack: docs.idBack!, selfie: docs.selfie!, consent });
@@ -111,8 +109,8 @@ export const VerificationCenter: React.FC = () => {
       setShowForm(false);
       await load();
       reloadData();
-    } catch (err: any) {
-      toast.error(err?.message || 'Could not submit. Please try again.');
+    } catch (e: any) {
+      if (!form.fromServer(e?.fields)) setSubmitError(e?.message || 'Could not submit. Please try again.');
     } finally {
       setBusy(false);
     }
@@ -203,22 +201,25 @@ export const VerificationCenter: React.FC = () => {
               </section>
 
               {showForm && canSubmit && (
-                <form noValidate onSubmit={submit} className="space-y-4">
+                <form ref={form.formRef} noValidate onSubmit={submit} className="space-y-4">
                   <div>
                     <label htmlFor="v-name" className="text-xs font-bold text-stone-300 block mb-1.5">Full name as on your ID</label>
-                    <input id="v-name" value={fullName} onChange={e => { setFullName(e.target.value); setErrors(x => ({ ...x, fullName: '' })); }} maxLength={150} className={input} aria-invalid={!!errors.fullName} />
-                    {errors.fullName && <p className="text-[11px] text-rose-400 mt-1">{errors.fullName}</p>}
-                    {nameDiffers && !errors.fullName && (
+                    <input id="v-name" value={fullName} maxLength={150}
+                      onChange={e => { setFullName(e.target.value); form.changed('fullName'); }} onBlur={form.blur('fullName', fullName)}
+                      {...invalid('v-name', err('fullName'))} className={input + errorRing(err('fullName'))} />
+                    <FieldError id="v-name" message={err('fullName')} />
+                    {nameDiffers && !err('fullName') && (
                       <p className="text-[11px] text-amber-300 mt-1">This differs from your profile name ({authUser.name}). The names must match — update your profile if needed.</p>
                     )}
                   </div>
                   <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
                     <div>
                       <label htmlFor="v-nin" className="text-xs font-bold text-stone-300 block mb-1.5">National ID Number (NIN)</label>
-                      <input id="v-nin" value={nin} onChange={e => { setNin(e.target.value.toUpperCase()); setErrors(x => ({ ...x, nin: '' })); }} maxLength={20} placeholder="CM1234567890AB"
-                        autoComplete="off" className={`${input} font-mono tracking-wider`} aria-invalid={!!errors.nin} />
-                      {errors.nin ? (
-                        <p className="text-[11px] text-rose-400 mt-1">{errors.nin}</p>
+                      <input id="v-nin" value={nin} maxLength={20} placeholder="CM1234567890AB" autoComplete="off"
+                        onChange={e => { setNin(e.target.value.toUpperCase()); form.changed('nin'); }} onBlur={form.blur('nin', nin)}
+                        {...invalid('v-nin', err('nin'))} className={`${input} font-mono tracking-wider${errorRing(err('nin'))}`} />
+                      {err('nin') ? (
+                        <FieldError id="v-nin" message={err('nin')} />
                       ) : (
                         <p className={`text-[11px] mt-1 ${nin.replace(/[\s-]/g, '').length === NIN_LENGTH ? 'text-emerald-400' : 'text-stone-500'}`}>
                           {nin.replace(/[\s-]/g, '').length}/{NIN_LENGTH} characters
@@ -227,8 +228,10 @@ export const VerificationCenter: React.FC = () => {
                     </div>
                     <div>
                       <label htmlFor="v-momo" className="text-xs font-bold text-stone-300 block mb-1.5">Mobile money number</label>
-                      <input id="v-momo" type="tel" inputMode="tel" value={momo} onChange={e => { setMomo(e.target.value); setErrors(x => ({ ...x, momo: '' })); }} placeholder="0772 123456" className={input} aria-invalid={!!errors.momo} />
-                      {errors.momo && <p className="text-[11px] text-rose-400 mt-1">{errors.momo}</p>}
+                      <input id="v-momo" type="tel" inputMode="tel" value={momo} placeholder="0772 123456"
+                        onChange={e => { setMomo(e.target.value); form.changed('mobileMoneyNumber'); }} onBlur={form.blur('mobileMoneyNumber', momo)}
+                        {...invalid('v-momo', err('mobileMoneyNumber'))} className={input + errorRing(err('mobileMoneyNumber'))} />
+                      <FieldError id="v-momo" message={err('mobileMoneyNumber')} />
                     </div>
                   </div>
 
@@ -237,7 +240,8 @@ export const VerificationCenter: React.FC = () => {
                       <div key={d.key}>
                         <button type="button" onClick={() => fileRefs.current[d.key]?.click()} disabled={preparing !== null}
                           className={`w-full aspect-[4/3] rounded-xl border-2 border-dashed overflow-hidden relative flex flex-col items-center justify-center gap-1 text-center px-2 transition ${
-                            errors[d.key] ? 'border-rose-600' : docs[d.key] ? 'border-emerald-600' : 'border-stone-700 hover:border-emerald-500'}`}
+                            err(d.key) ? 'border-rose-600' : docs[d.key] ? 'border-emerald-600' : 'border-stone-700 hover:border-emerald-500'}`}
+                          {...invalid(`v-${d.key}`, err(d.key))}
                           aria-label={`${docs[d.key] ? 'Replace' : 'Add'} ${d.label}`}>
                           {docs[d.key] ? (
                             <img src={docs[d.key]} alt={d.label} className="absolute inset-0 w-full h-full object-cover" />
@@ -253,7 +257,7 @@ export const VerificationCenter: React.FC = () => {
                         </button>
                         <input ref={el => { fileRefs.current[d.key] = el; }} type="file" accept="image/*" capture={d.capture} className="hidden"
                           onChange={e => { void pick(d.key, e.target.files?.[0]); e.target.value = ''; }} />
-                        {errors[d.key] && <p className="text-[11px] text-rose-400 mt-1">{errors[d.key]}</p>}
+                        <FieldError id={`v-${d.key}`} message={err(d.key)} />
                       </div>
                     ))}
                   </div>
@@ -267,10 +271,15 @@ export const VerificationCenter: React.FC = () => {
                       <li>Used only to verify you as a seller, and handled in line with Uganda's Data Protection and Privacy Act, 2019.</li>
                     </ul>
                   </div>
-                  <label className={`flex items-start gap-2 text-xs ${errors.consent ? 'text-rose-300' : 'text-stone-300'}`}>
-                    <input type="checkbox" checked={consent} onChange={e => { setConsent(e.target.checked); setErrors(x => ({ ...x, consent: '' })); }} className="mt-0.5 accent-emerald-500 w-4 h-4" />
-                    I agree to the marketplace checking these documents to verify my identity.
-                  </label>
+                  <div>
+                    <label className={`flex items-start gap-2 text-xs ${err('consent') ? 'text-rose-300' : 'text-stone-300'}`}>
+                      <input type="checkbox" checked={consent} onChange={e => { setConsent(e.target.checked); form.changed('consent'); }}
+                        {...invalid('v-consent', err('consent'))} className="mt-0.5 accent-emerald-500 w-4 h-4" />
+                      I agree to the marketplace checking these documents to verify my identity.
+                    </label>
+                    <FieldError id="v-consent" message={err('consent')} />
+                  </div>
+                  {submitError && <p className="text-xs text-rose-400" role="alert">{submitError}</p>}
 
                   <div className="flex justify-end gap-2">
                     <button type="button" onClick={() => setShowForm(false)} className="px-4 py-2.5 rounded-xl text-sm text-stone-300 hover:text-white">Cancel</button>

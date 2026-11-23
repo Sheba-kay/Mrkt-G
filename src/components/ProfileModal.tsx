@@ -6,7 +6,9 @@ import { compressImage } from '../utils/imageCompress';
 import type { ProfileUpdate } from '../api/authApi';
 import { Avatar } from './ui/Avatar';
 import { toast } from './ui/Toaster';
-import { isValidUgandanMobile } from '../shared/validation';
+import { validateProfileFields, TEXT_LIMITS, type ProfileField } from '../shared/validation';
+import { ApiError } from '../api/listingsApi';
+import { FieldError, CharCount, invalid, errorRing, useFieldErrors } from './ui/Field';
 
 const inputClass =
   'w-full bg-stone-950 border border-stone-800 rounded-xl px-3 py-2.5 text-sm text-white placeholder:text-stone-600 focus:outline-none focus:border-emerald-500';
@@ -26,6 +28,12 @@ export const ProfileModal: React.FC = () => {
   const [error, setError] = useState<string | null>(null);
   const fileRef = useRef<HTMLInputElement>(null);
 
+  // The phone is only re-checked when changed, so an older saved number never blocks other edits.
+  const phoneChanged = !authUser || phone.trim() !== authUser.phone;
+  const errors = validateProfileFields({ name, district, farmName, bio, ...(phoneChanged ? { phone } : {}) }, { partial: true });
+  const form = useFieldErrors<ProfileField | 'avatar'>(errors);
+  const { reset } = form;
+
   useEffect(() => {
     if (!isProfileModalOpen || !authUser) return;
     setName(authUser.name);
@@ -35,7 +43,8 @@ export const ProfileModal: React.FC = () => {
     setBio(authUser.bio ?? '');
     setAvatar(undefined);
     setError(null);
-  }, [isProfileModalOpen, authUser]);
+    reset();
+  }, [isProfileModalOpen, authUser, reset]);
 
   if (!isProfileModalOpen || !authUser) return null;
 
@@ -56,9 +65,8 @@ export const ProfileModal: React.FC = () => {
 
   const onSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
-    if (name.trim().length < 2) return setError('Enter your name.');
-    if (!isValidUgandanMobile(phone)) return setError('Enter a valid Ugandan mobile number, e.g. 0772 123456.');
-    if (!district) return setError('Choose your district.');
+    setError(null);
+    if (!form.check()) return;
 
     // Send only what changed.
     const update: ProfileUpdate = {};
@@ -77,7 +85,8 @@ export const ProfileModal: React.FC = () => {
       toast.success('Profile updated.');
       close();
     } catch (err: any) {
-      setError(err?.message || 'Could not save your profile.');
+      // Field problems show under the fields; anything else in the footer.
+      if (!(err instanceof ApiError && form.fromServer(err.fields))) setError(err?.message || 'Could not save your profile.');
     } finally {
       setBusy(false);
     }
@@ -91,7 +100,7 @@ export const ProfileModal: React.FC = () => {
       aria-labelledby="profile-title"
       onMouseDown={e => e.target === e.currentTarget && close()}
     >
-      <form noValidate onSubmit={onSubmit} className="bg-stone-900 border border-stone-800 rounded-3xl w-full max-w-md p-6 shadow-2xl text-stone-200 space-y-4">
+      <form ref={form.formRef} noValidate onSubmit={onSubmit} className="bg-stone-900 border border-stone-800 rounded-3xl w-full max-w-md p-6 shadow-2xl text-stone-200 space-y-4">
         <div className="flex items-center justify-between pb-3 border-b border-stone-800">
           <div className="flex items-center gap-2">
             <div className="w-8 h-8 rounded-lg bg-emerald-500/20 text-emerald-400 flex items-center justify-center">
@@ -131,32 +140,50 @@ export const ProfileModal: React.FC = () => {
               onChange={e => { void pickPhoto(e.target.files?.[0]); e.target.value = ''; }} />
           </div>
         </div>
+        <FieldError id="profile-avatar" message={form.errorFor('avatar')} className="-mt-2" />
 
         <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
           <div className="sm:col-span-2">
             <label htmlFor="profile-name" className="text-xs font-bold text-stone-300 block mb-1.5">Name</label>
-            <input id="profile-name" value={name} onChange={e => setName(e.target.value)} maxLength={100} autoComplete="name" className={inputClass} />
+            <input id="profile-name" value={name} maxLength={TEXT_LIMITS.nameMax} autoComplete="name"
+              onChange={e => { setName(e.target.value); form.changed('name'); }} onBlur={form.blur('name', name)}
+              {...invalid('profile-name', form.errorFor('name'))} className={inputClass + errorRing(form.errorFor('name'))} />
+            <FieldError id="profile-name" message={form.errorFor('name')} />
           </div>
           <div>
             <label htmlFor="profile-phone" className="text-xs font-bold text-stone-300 block mb-1.5">Mobile number</label>
-            <input id="profile-phone" type="tel" inputMode="tel" value={phone} onChange={e => setPhone(e.target.value)} autoComplete="tel" className={inputClass} />
+            <input id="profile-phone" type="tel" inputMode="tel" value={phone} autoComplete="tel" placeholder="0772 123456"
+              onChange={e => { setPhone(e.target.value); form.changed('phone'); }} onBlur={form.blur('phone', phone)}
+              {...invalid('profile-phone', form.errorFor('phone'))} className={inputClass + errorRing(form.errorFor('phone'))} />
+            <FieldError id="profile-phone" message={form.errorFor('phone')} />
           </div>
           <div>
             <label htmlFor="profile-district" className="text-xs font-bold text-stone-300 block mb-1.5">District</label>
-            <select id="profile-district" value={district} onChange={e => setDistrict(e.target.value)} className={inputClass}>
+            <select id="profile-district" value={district} onChange={e => { setDistrict(e.target.value); form.changed('district'); }}
+              {...invalid('profile-district', form.errorFor('district'))} className={inputClass + errorRing(form.errorFor('district'))}>
+              {!district && <option value="">Choose district…</option>}
               {!DISTRICTS.includes(district) && district && <option value={district}>{district}</option>}
               {DISTRICTS.map(d => <option key={d} value={d}>{d}</option>)}
             </select>
+            <FieldError id="profile-district" message={form.errorFor('district')} />
           </div>
           <div className="sm:col-span-2">
             <label htmlFor="profile-farm" className="text-xs font-bold text-stone-300 block mb-1.5">Farm or ranch name <span className="font-normal text-stone-500">(optional)</span></label>
-            <input id="profile-farm" value={farmName} onChange={e => setFarmName(e.target.value)} maxLength={255} placeholder="e.g. Rwizi Valley Ranch" className={inputClass} />
+            <input id="profile-farm" value={farmName} maxLength={TEXT_LIMITS.farmMax} placeholder="e.g. Rwizi Valley Ranch"
+              onChange={e => { setFarmName(e.target.value); form.changed('farmName'); }} onBlur={form.blur('farmName', farmName)}
+              {...invalid('profile-farm', form.errorFor('farmName'))} className={inputClass + errorRing(form.errorFor('farmName'))} />
+            <FieldError id="profile-farm" message={form.errorFor('farmName')} />
           </div>
           <div className="sm:col-span-2">
             <label htmlFor="profile-bio" className="text-xs font-bold text-stone-300 block mb-1.5">About you <span className="font-normal text-stone-500">(optional)</span></label>
-            <textarea id="profile-bio" value={bio} onChange={e => setBio(e.target.value)} maxLength={1000} rows={3}
-              placeholder="Breeds you keep, years of experience, delivery options…" className={`${inputClass} resize-none`} />
-            <p className="text-[10px] text-stone-500 text-right mt-1">{bio.length}/1000</p>
+            <textarea id="profile-bio" value={bio} maxLength={TEXT_LIMITS.bioMax} rows={3}
+              onChange={e => { setBio(e.target.value); form.changed('bio'); }} onBlur={form.blur('bio', bio)}
+              {...invalid('profile-bio', form.errorFor('bio'))}
+              placeholder="Breeds you keep, years of experience, delivery options…" className={`${inputClass} resize-none${errorRing(form.errorFor('bio'))}`} />
+            <div className="flex items-start justify-between gap-2">
+              <FieldError id="profile-bio" message={form.errorFor('bio')} />
+              <span className="ml-auto mt-1"><CharCount value={bio} max={TEXT_LIMITS.bioMax} /></span>
+            </div>
           </div>
         </div>
 

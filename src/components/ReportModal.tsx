@@ -1,23 +1,24 @@
 import React, { useState } from 'react';
 import { X, AlertTriangle, ShieldAlert } from 'lucide-react';
 import { useMarketplace } from '../context/MarketplaceContext';
-import { toast } from './ui/Toaster';
-import { TEXT_LIMITS } from '../shared/validation';
+import { TEXT_LIMITS, validateReport, type ReportField } from '../shared/validation';
+import { FieldError, CharCount, invalid, errorRing, useFieldErrors } from './ui/Field';
 
 export const ReportModal: React.FC = () => {
   const { isReportModalOpen, closeReportModal, reportTarget, submitReport } = useMarketplace();
 
   const [reason, setReason] = useState<string>('Misleading information or age');
   const [details, setDetails] = useState<string>('');
+  const form = useFieldErrors<ReportField>(validateReport({ reason, details }));
 
   if (!isReportModalOpen || !reportTarget) return null;
+  const detailsError = form.errorFor('details');
 
   const handleSubmit = (e: React.FormEvent) => {
     e.preventDefault();
-    if (details.trim().length < TEXT_LIMITS.reportMin) {
-      toast.error(`Please explain what is wrong (at least ${TEXT_LIMITS.reportMin} characters).`);
-      return;
-    }
+    if (!form.check()) return;
+    setDetails('');
+    form.reset();
     submitReport({
       sellerId: reportTarget.sellerId,
       sellerName: reportTarget.sellerName,
@@ -58,7 +59,7 @@ export const ReportModal: React.FC = () => {
           </button>
         </div>
 
-        <form onSubmit={handleSubmit} className="mt-4 space-y-4">
+        <form ref={form.formRef} noValidate onSubmit={handleSubmit} className="mt-4 space-y-4">
           <div className="bg-stone-950 p-3 rounded-2xl border border-stone-800 text-xs">
             <span className="text-stone-500 text-[10px] block">Target</span>
             <span className="font-bold text-stone-200">
@@ -80,15 +81,22 @@ export const ReportModal: React.FC = () => {
           </div>
 
           <div>
-            <label className="text-xs font-bold text-stone-300 block mb-1.5">Detailed Explanation</label>
+            <label htmlFor="report-details" className="text-xs font-bold text-stone-300 block mb-1.5">Detailed Explanation</label>
             <textarea
+              id="report-details"
               rows={3}
               placeholder="Please explain what you observed that violates livestock standards or seems incorrect..."
               value={details}
               maxLength={TEXT_LIMITS.reportMax}
-              onChange={(e) => setDetails(e.target.value)}
-              className="w-full bg-stone-950 border border-stone-800 rounded-xl p-3 text-xs text-white focus:border-rose-500"
+              onChange={(e) => { setDetails(e.target.value); form.changed('details'); }}
+              onBlur={form.blur('details', details)}
+              {...invalid('report-details', detailsError)}
+              className={'w-full bg-stone-950 border border-stone-800 rounded-xl p-3 text-xs text-white focus:outline-none focus:border-rose-500' + errorRing(detailsError)}
             />
+            <div className="flex items-start justify-between gap-2">
+              <FieldError id="report-details" message={detailsError} />
+              <span className="ml-auto mt-1"><CharCount value={details} min={TEXT_LIMITS.reportMin} max={TEXT_LIMITS.reportMax} /></span>
+            </div>
           </div>
 
           <div className="flex gap-2 pt-2">

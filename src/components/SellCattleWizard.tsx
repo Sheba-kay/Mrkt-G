@@ -1,4 +1,4 @@
-import React, { useState } from 'react';
+import React, { useRef, useState } from 'react';
 import {
   PlusCircle,
   ArrowRight,
@@ -22,7 +22,29 @@ import { BREEDS_DATA } from '../data/breedsData';
 import { formatCurrency, formatAge } from '../utils/formatters';
 import { PhotoManager } from './ui/PhotoManager';
 import { toast } from './ui/Toaster';
-import { validateListingFields, FIELD_LABELS, type ListingFields } from '../shared/validation';
+import { validateListingFields, FIELD_LABELS, LISTING_LIMITS, type ListingFields } from '../shared/validation';
+import { FieldError, CharCount, invalid, errorRing, focusFirstInvalid } from './ui/Field';
+
+/** The input each field's error points at (for focus and aria-describedby). */
+const FIELD_IDS: Partial<Record<keyof ListingFields, string>> = {
+  type: 'wz-type',
+  breed: 'wz-breed',
+  sex: 'wz-sex',
+  ageYears: 'wz-age-years',
+  ageMonths: 'wz-age-months',
+  weightKg: 'wz-weight',
+  dailyMilkYieldLiters: 'wz-milk',
+  pregnancyStatus: 'wz-preg',
+  price: 'wz-price',
+  district: 'wz-district',
+  subcounty: 'wz-subcounty',
+  photos: 'wz-photos',
+  videoUrl: 'wz-video',
+  title: 'wz-title',
+  healthStatus: 'wz-health',
+  vaccinationStatus: 'wz-vacc',
+  description: 'wz-desc'
+};
 
 /** Which wizard step each field is entered on. */
 const STEP_FIELDS: Record<number, (keyof ListingFields)[]> = {
@@ -86,7 +108,10 @@ export const SellCattleWizard: React.FC = () => {
   const [description, setDescription] = useState<string>('');
   // Step whose problems are being shown (after the seller pressed Next/Publish).
   const [checkedStep, setCheckedStep] = useState<number | null>(null);
+  // Fields the seller has filled in and left: their errors show without pressing Next.
+  const [touched, setTouched] = useState<Partial<Record<keyof ListingFields, true>>>({});
   const [title, setTitle] = useState<string>('');
+  const stepRef = useRef<HTMLDivElement>(null);
 
   const draft = (): ListingFields => ({
     title: title.trim() || getGeneratedTitle(),
@@ -116,7 +141,8 @@ export const SellCattleWizard: React.FC = () => {
   // Auto-generate title if empty
   const getGeneratedTitle = () => {
     const finalBreed = breed === 'Other' ? customBreed || 'Crossbred' : breed;
-    return `${finalBreed} ${type} (${ageYears > 0 ? `${ageYears} Years` : `${ageMonths} Months`})`;
+    const age = ageYears ? `${ageYears} Year${ageYears === 1 ? '' : 's'}` : ageMonths ? `${ageMonths} Month${ageMonths === 1 ? '' : 's'}` : '';
+    return age ? `${finalBreed} ${type} (${age})` : `${finalBreed} ${type}`;
   };
 
   const handleNext = () => {
@@ -131,7 +157,7 @@ export const SellCattleWizard: React.FC = () => {
     const problems = errorsForStep(currentStep);
     if (problems.length) {
       setCheckedStep(currentStep);
-      toast.error(problems[0].message);
+      focusFirstInvalid(stepRef.current);
       return;
     }
     setCheckedStep(null);
@@ -164,7 +190,8 @@ export const SellCattleWizard: React.FC = () => {
       if (problems.length) {
         setCurrentStep(step);
         setCheckedStep(step);
-        toast.error(`Step ${step}: ${problems[0].message}`);
+        toast.error(`Step ${step} (${stepTitles[step - 1]}) needs attention.`);
+        focusFirstInvalid(stepRef.current);
         return;
       }
     }
@@ -205,7 +232,19 @@ export const SellCattleWizard: React.FC = () => {
   };
 
   // Computed here, after every helper it uses is defined.
-  const shownErrors = checkedStep === currentStep ? errorsForStep(currentStep) : [];
+  // After Next is pressed: every problem on the step. Before: only fields filled in and left.
+  const shownErrors = errorsForStep(currentStep).filter(e => checkedStep === currentStep || touched[e.field]);
+  const summaryErrors = checkedStep === currentStep ? shownErrors : [];
+  const fieldMessages: Partial<Record<keyof ListingFields, string>> = Object.fromEntries(shownErrors.map(e => [e.field, e.message]));
+  const fe = (field: keyof ListingFields) => fieldMessages[field];
+  /** id + aria + blur-tracking for the input of `field`. */
+  const bind = (field: keyof ListingFields) => ({
+    id: FIELD_IDS[field],
+    ...invalid(FIELD_IDS[field]!, fe(field)),
+    onBlur: () => setTouched(t => (t[field] ? t : { ...t, [field]: true }))
+  });
+  const err = (field: keyof ListingFields) => <FieldError id={FIELD_IDS[field]!} message={fe(field)} />;
+  const numOrUndef = (v: string) => (v === '' ? undefined : Number(v));
 
   const stepTitles = [
     'Category',
@@ -270,20 +309,27 @@ export const SellCattleWizard: React.FC = () => {
       </div>
 
       {/* Step Content Container */}
-      <div className="bg-stone-900 border border-stone-800 rounded-3xl p-6 sm:p-8 shadow-xl text-stone-200">
-        {/* STEP 1: CATEGORY */}
-        {shownErrors.length > 0 && (
+      <div ref={stepRef} className="bg-stone-900 border border-stone-800 rounded-3xl p-6 sm:p-8 shadow-xl text-stone-200">
+        {/* Summary of this step's problems; each links to its field. */}
+        {summaryErrors.length > 0 && (
           <div role="alert" className="mb-5 bg-rose-950/50 border border-rose-800 rounded-2xl px-4 py-3 text-xs text-rose-200 space-y-1.5">
             <p className="font-bold flex items-center gap-1.5">
-              <AlertCircle className="w-4 h-4 text-rose-400" /> Please fix {shownErrors.length === 1 ? 'this' : 'these'} before continuing:
+              <AlertCircle className="w-4 h-4 text-rose-400" /> Please fix {summaryErrors.length === 1 ? 'this' : `these ${summaryErrors.length}`} before continuing:
             </p>
             <ul className="list-disc pl-5 space-y-0.5">
-              {shownErrors.map(e => (
-                <li key={e.field}><span className="font-semibold">{FIELD_LABELS[e.field] ?? e.field}:</span> {e.message}</li>
+              {summaryErrors.map(e => (
+                <li key={e.field}>
+                  <button type="button" className="text-left hover:underline"
+                    onClick={() => document.getElementById(FIELD_IDS[e.field] ?? '')?.focus()}>
+                    <span className="font-semibold">{FIELD_LABELS[e.field] ?? e.field}</span>
+                  </button>
+                </li>
               ))}
             </ul>
           </div>
         )}
+
+        {/* STEP 1: CATEGORY */}
 
         {currentStep === 1 && (
           <div className="space-y-6">
@@ -292,7 +338,8 @@ export const SellCattleWizard: React.FC = () => {
               <p className="text-xs text-stone-400">Select the primary livestock class for this animal</p>
             </div>
 
-            <div className="grid grid-cols-2 sm:grid-cols-3 gap-3">
+            {err('type')}
+            <div {...bind('type')} tabIndex={-1} role="radiogroup" aria-label="Category" className="grid grid-cols-2 sm:grid-cols-3 gap-3 outline-none">
               {(['Bull', 'Cow', 'Heifer', 'Calf', 'Steer', 'Breeding Stock'] as CattleType[]).map((cat) => {
                 const isSelected = type === cat;
                 const icons: Record<CattleType, string> = {
@@ -359,11 +406,12 @@ export const SellCattleWizard: React.FC = () => {
             <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
               {/* Breed */}
               <div>
-                <label className="text-xs font-bold text-stone-300 block mb-1.5">Breed</label>
+                <label htmlFor="wz-breed-select" className="text-xs font-bold text-stone-300 block mb-1.5">Breed</label>
                 <select
+                  id="wz-breed-select"
                   value={breed}
                   onChange={(e) => setBreed(e.target.value)}
-                  className="w-full bg-stone-950 border border-stone-800 rounded-xl px-3 py-2.5 text-sm text-stone-100 focus:border-amber-500"
+                  className="w-full bg-stone-950 border border-stone-800 rounded-xl px-3 py-2.5 text-sm text-stone-100 focus:outline-none focus:border-amber-500"
                 >
                   {BREEDS_DATA.map(b => (
                     <option key={b.id} value={b.name}>{b.name} ({b.primaryUse})</option>
@@ -372,19 +420,24 @@ export const SellCattleWizard: React.FC = () => {
                 </select>
                 {breed === 'Other' && (
                   <input
+                    {...bind('breed')}
                     type="text"
+                    aria-label="Breed name"
                     placeholder="Enter breed name..."
+                    maxLength={LISTING_LIMITS.breedMax}
                     value={customBreed}
                     onChange={(e) => setCustomBreed(e.target.value)}
-                    className="w-full mt-2 bg-stone-950 border border-stone-800 rounded-xl px-3 py-2 text-xs text-stone-100"
+                    className={'w-full mt-2 bg-stone-950 border border-stone-800 rounded-xl px-3 py-2 text-xs text-stone-100 focus:outline-none focus:border-amber-500' + errorRing(fe('breed'))}
                   />
                 )}
+                {err('breed')}
               </div>
 
               {/* Sex */}
               <div>
                 <label className="text-xs font-bold text-stone-300 block mb-1.5">Sex</label>
-                <div className="grid grid-cols-2 gap-2">
+                <div {...bind('sex')} tabIndex={-1} role="radiogroup" aria-label="Sex"
+                  className={`grid grid-cols-2 gap-2 rounded-xl outline-none ${fe('sex') ? 'ring-1 ring-rose-500' : ''}`}>
                   {(['Male', 'Female'] as CattleSex[]).map(s => (
                     <button
                       key={s}
@@ -398,51 +451,63 @@ export const SellCattleWizard: React.FC = () => {
                     </button>
                   ))}
                 </div>
+                {err('sex')}
               </div>
 
               {/* Age */}
               <div>
-                <label className="text-xs font-bold text-stone-300 block mb-1.5">Age</label>
+                <label htmlFor="wz-age-years" className="text-xs font-bold text-stone-300 block mb-1.5">Age</label>
                 <div className="grid grid-cols-2 gap-2">
                   <div>
                     <input
+                      {...bind('ageYears')}
                       type="number"
+                      inputMode="numeric"
                       min={0}
-                      max={20}
-                      value={ageYears}
-                      onChange={(e) => setAgeYears(Math.max(0, Number(e.target.value)))}
-                      className="w-full bg-stone-950 border border-stone-800 rounded-xl px-3 py-2 text-sm text-stone-100"
+                      max={LISTING_LIMITS.ageYearsMax}
+                      placeholder="0"
+                      value={ageYears ?? ''}
+                      onChange={(e) => setAgeYears(numOrUndef(e.target.value))}
+                      className={'w-full bg-stone-950 border border-stone-800 rounded-xl px-3 py-2 text-sm text-stone-100 focus:outline-none focus:border-amber-500' + errorRing(fe('ageYears'))}
                     />
                     <span className="text-[10px] text-stone-500 block mt-0.5">Years</span>
                   </div>
                   <div>
                     <input
+                      {...bind('ageMonths')}
                       type="number"
+                      inputMode="numeric"
+                      aria-label="Age, extra months"
                       min={0}
                       max={11}
-                      value={ageMonths}
-                      onChange={(e) => setAgeMonths(Math.max(0, Number(e.target.value)))}
-                      className="w-full bg-stone-950 border border-stone-800 rounded-xl px-3 py-2 text-sm text-stone-100"
+                      placeholder="0"
+                      value={ageMonths ?? ''}
+                      onChange={(e) => setAgeMonths(numOrUndef(e.target.value))}
+                      className={'w-full bg-stone-950 border border-stone-800 rounded-xl px-3 py-2 text-sm text-stone-100 focus:outline-none focus:border-amber-500' + errorRing(fe('ageMonths'))}
                     />
                     <span className="text-[10px] text-stone-500 block mt-0.5">Months</span>
                   </div>
                 </div>
+                {err('ageYears')}
+                {err('ageMonths')}
               </div>
 
               {/* Weight */}
               <div>
-                <label className="text-xs font-bold text-stone-300 block mb-1.5">Approximate Weight (kg)</label>
+                <label htmlFor="wz-weight" className="text-xs font-bold text-stone-300 block mb-1.5">Approximate Weight (kg)</label>
                 <input
+                  {...bind('weightKg')}
                   type="number"
-                  min={50}
-                  max={1500}
-                  value={weightKg || ''}
-                  onChange={(e) => setWeightKg(Number(e.target.value))}
-                  className="w-full bg-stone-950 border border-stone-800 rounded-xl px-3 py-2 text-sm text-stone-100"
+                  inputMode="decimal"
+                  min={LISTING_LIMITS.weightMin}
+                  max={LISTING_LIMITS.weightMax}
+                  value={weightKg ?? ''}
+                  onChange={(e) => setWeightKg(numOrUndef(e.target.value))}
+                  className={'w-full bg-stone-950 border border-stone-800 rounded-xl px-3 py-2 text-sm text-stone-100 focus:outline-none focus:border-amber-500' + errorRing(fe('weightKg'))}
                 />
-                <span className="text-[10px] text-stone-500 block mt-0.5">
-                  (~{Math.round(weightKg * 2.20462)} lbs)
-                </span>
+                {fe('weightKg') ? err('weightKg') : weightKg ? (
+                  <span className="text-[10px] text-stone-500 block mt-0.5">(~{Math.round(weightKg * 2.20462)} lbs)</span>
+                ) : null}
               </div>
 
               {/* Horns */}
@@ -484,11 +549,12 @@ export const SellCattleWizard: React.FC = () => {
                 </h3>
                 <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
                   <div>
-                    <label className="text-xs text-stone-400 block mb-1">Pregnancy Status</label>
+                    <label htmlFor="wz-preg" className="text-xs text-stone-400 block mb-1">Pregnancy Status</label>
                     <select
+                      {...bind('pregnancyStatus')}
                       value={pregnancyStatus}
                       onChange={(e) => setPregnancyStatus(e.target.value)}
-                      className="w-full bg-stone-900 border border-stone-700 rounded-xl px-3 py-2 text-xs text-stone-200"
+                      className={'w-full bg-stone-900 border border-stone-700 rounded-xl px-3 py-2 text-xs text-stone-200' + errorRing(fe('pregnancyStatus'))}
                     >
                       <option value="N/A">Not Applicable / Open</option>
                       <option value="Confirmed In-Calf (2-3 Months)">Confirmed In-Calf (2-3 Months)</option>
@@ -496,6 +562,7 @@ export const SellCattleWizard: React.FC = () => {
                       <option value="Heavily In-Calf (7+ Months)">Heavily In-Calf (7+ Months)</option>
                       <option value="Open / Ready for AI or Service">Open / Ready for AI or Service</option>
                     </select>
+                    {err('pregnancyStatus')}
                   </div>
                   <div>
                     <label className="text-xs text-stone-400 block mb-1">Calving History</label>
@@ -511,14 +578,20 @@ export const SellCattleWizard: React.FC = () => {
 
                 {type === 'Cow' && (
                   <div>
-                    <label className="text-xs text-stone-400 block mb-1">Daily Milk Yield (Liters/Day)</label>
+                    <label htmlFor="wz-milk" className="text-xs text-stone-400 block mb-1">Daily Milk Yield (Liters/Day)</label>
                     <input
+                      {...bind('dailyMilkYieldLiters')}
                       type="number"
+                      inputMode="decimal"
+                      min={0}
+                      max={LISTING_LIMITS.milkMax}
+                      step={0.5}
                       placeholder="e.g. 24"
-                      value={dailyMilkYieldLiters || ''}
-                      onChange={(e) => setDailyMilkYieldLiters(e.target.value ? Number(e.target.value) : undefined)}
-                      className="w-full sm:w-1/2 bg-stone-900 border border-stone-700 rounded-xl px-3 py-2 text-xs text-stone-200"
+                      value={dailyMilkYieldLiters ?? ''}
+                      onChange={(e) => setDailyMilkYieldLiters(numOrUndef(e.target.value))}
+                      className={'w-full sm:w-1/2 bg-stone-900 border border-stone-700 rounded-xl px-3 py-2 text-xs text-stone-200' + errorRing(fe('dailyMilkYieldLiters'))}
                     />
+                    {err('dailyMilkYieldLiters')}
                   </div>
                 )}
               </div>
@@ -536,23 +609,30 @@ export const SellCattleWizard: React.FC = () => {
 
             <div className="max-w-md mx-auto space-y-4">
               <div className="bg-stone-950 p-6 rounded-3xl border border-stone-800 text-center">
-                <label className="text-xs font-bold text-stone-400 uppercase tracking-wider block mb-2">
+                <label htmlFor="wz-price" className="text-xs font-bold text-stone-400 uppercase tracking-wider block mb-2">
                   Selling Price (UGX)
                 </label>
                 <div className="relative">
                   <span className="absolute left-4 top-3 text-stone-400 font-bold text-sm">UGX</span>
                   <input
+                    {...bind('price')}
                     type="number"
-                    step={50000}
+                    inputMode="numeric"
+                    step={1}
+                    min={0}
                     value={priceUGX || ''}
                     placeholder="e.g. 3500000"
-                    onChange={(e) => setPriceUGX(Math.max(0, Number(e.target.value)))}
-                    className="w-full bg-stone-900 border border-stone-700 rounded-2xl pl-16 pr-4 py-3 text-2xl font-black text-amber-400 text-center focus:border-amber-500"
+                    onChange={(e) => setPriceUGX(Math.max(0, Math.round(Number(e.target.value))))}
+                    className={'w-full bg-stone-900 border border-stone-700 rounded-2xl pl-16 pr-4 py-3 text-2xl font-black text-amber-400 text-center focus:outline-none focus:border-amber-500' + errorRing(fe('price'))}
                   />
                 </div>
-                <p className="text-xs text-stone-400 mt-2 font-medium">
-                  {formatCurrency(priceUGX, 'UGX')} (~{formatCurrency(priceUGX, 'USD')})
-                </p>
+                {fe('price') ? (
+                  <div className="flex justify-center">{err('price')}</div>
+                ) : (
+                  <p className="text-xs text-stone-400 mt-2 font-medium">
+                    {formatCurrency(priceUGX, 'UGX')} (~{formatCurrency(priceUGX, 'USD')})
+                  </p>
+                )}
               </div>
 
               {/* Price Terms: Negotiable vs Fixed */}
@@ -601,27 +681,34 @@ export const SellCattleWizard: React.FC = () => {
 
             <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
               <div>
-                <label className="text-xs font-bold text-stone-300 block mb-1.5">District</label>
+                <label htmlFor="wz-district" className="text-xs font-bold text-stone-300 block mb-1.5">District</label>
                 <select
+                  {...bind('district')}
                   value={district}
                   onChange={(e) => setDistrict(e.target.value)}
-                  className="w-full bg-stone-950 border border-stone-800 rounded-xl px-3 py-2.5 text-sm text-stone-100 focus:border-amber-500"
+                  className={'w-full bg-stone-950 border border-stone-800 rounded-xl px-3 py-2.5 text-sm text-stone-100 focus:outline-none focus:border-amber-500' + errorRing(fe('district'))}
                 >
+                  {/* Without this the first district *looked* chosen while the value was still empty. */}
+                  <option value="">Choose district…</option>
                   {DISTRICTS.map(d => (
                     <option key={d} value={d}>{d} District</option>
                   ))}
                 </select>
+                {err('district')}
               </div>
 
               <div>
-                <label className="text-xs font-bold text-stone-300 block mb-1.5">Town / Sub-county / Parish</label>
+                <label htmlFor="wz-subcounty" className="text-xs font-bold text-stone-300 block mb-1.5">Town / Sub-county / Parish</label>
                 <input
+                  {...bind('subcounty')}
                   type="text"
+                  maxLength={LISTING_LIMITS.placeMax}
                   placeholder="e.g. Nyakashashara, Sanga, Kashari"
                   value={subcounty}
                   onChange={(e) => setSubcounty(e.target.value)}
-                  className="w-full bg-stone-950 border border-stone-800 rounded-xl px-3 py-2.5 text-sm text-stone-100 focus:border-amber-500"
+                  className={'w-full bg-stone-950 border border-stone-800 rounded-xl px-3 py-2.5 text-sm text-stone-100 focus:outline-none focus:border-amber-500' + errorRing(fe('subcounty'))}
                 />
+                {err('subcounty')}
               </div>
             </div>
 
@@ -643,7 +730,10 @@ export const SellCattleWizard: React.FC = () => {
               <p className="text-xs text-stone-400">High-clarity photographs increase buyer inquiries by over 300%</p>
             </div>
 
-            <PhotoManager photos={photos} onChange={setPhotos} />
+            <div {...bind('photos')} tabIndex={-1} className={`rounded-2xl outline-none ${fe('photos') ? 'ring-1 ring-rose-500 p-1' : ''}`}>
+              <PhotoManager photos={photos} onChange={setPhotos} />
+            </div>
+            {err('photos')}
 
             {/* Stock photos: offline demo only */}
             {isDemo && (
@@ -668,16 +758,19 @@ export const SellCattleWizard: React.FC = () => {
 
             {/* Video URL */}
             <div>
-              <label className="text-xs font-bold text-stone-300 block mb-1.5 flex items-center gap-1.5">
+              <label htmlFor="wz-video" className="text-xs font-bold text-stone-300 mb-1.5 flex items-center gap-1.5">
                 <Video className="w-4 h-4 text-amber-400" /> Video Clip URL (Optional)
               </label>
               <input
+                {...bind('videoUrl')}
                 type="url"
+                inputMode="url"
                 placeholder="https://youtube.com/watch?v=... or MP4 link"
                 value={videoUrl}
                 onChange={(e) => setVideoUrl(e.target.value)}
-                className="w-full bg-stone-950 border border-stone-800 rounded-xl px-3 py-2 text-xs text-stone-100 focus:border-amber-500"
+                className={'w-full bg-stone-950 border border-stone-800 rounded-xl px-3 py-2 text-xs text-stone-100 focus:outline-none focus:border-amber-500' + errorRing(fe('videoUrl'))}
               />
+              {err('videoUrl')}
             </div>
           </div>
         )}
@@ -701,50 +794,67 @@ export const SellCattleWizard: React.FC = () => {
 
             {/* Listing Title */}
             <div>
-              <label className="text-xs font-bold text-stone-300 block mb-1.5">Listing Title</label>
+              <label htmlFor="wz-title" className="text-xs font-bold text-stone-300 block mb-1.5">Listing Title</label>
               <input
+                {...bind('title')}
                 type="text"
+                maxLength={LISTING_LIMITS.titleMax}
                 placeholder={getGeneratedTitle()}
                 value={title}
                 onChange={(e) => setTitle(e.target.value)}
-                className="w-full bg-stone-950 border border-stone-800 rounded-xl px-3 py-2.5 text-sm text-stone-100 focus:border-amber-500"
+                className={'w-full bg-stone-950 border border-stone-800 rounded-xl px-3 py-2.5 text-sm text-stone-100 focus:outline-none focus:border-amber-500' + errorRing(fe('title'))}
               />
+              {fe('title') ? err('title') : !title.trim() && (
+                <p className="text-[11px] text-stone-500 mt-1">Leave blank to use “{getGeneratedTitle()}”.</p>
+              )}
             </div>
 
             {/* Vaccination Status */}
             <div>
-              <label className="text-xs font-bold text-stone-300 block mb-1.5">Vaccination Status</label>
+              <label htmlFor="wz-vacc" className="text-xs font-bold text-stone-300 block mb-1.5">Vaccination Status</label>
               <input
+                {...bind('vaccinationStatus')}
                 type="text"
+                maxLength={LISTING_LIMITS.vaccinationMax}
                 value={vaccinationStatus}
                 placeholder="e.g. FMD and LSD vaccinated (Jan 2026), or None / Unknown"
                 onChange={(e) => setVaccinationStatus(e.target.value)}
-                className="w-full bg-stone-950 border border-stone-800 rounded-xl px-3 py-2 text-xs text-stone-100"
+                className={'w-full bg-stone-950 border border-stone-800 rounded-xl px-3 py-2 text-xs text-stone-100 focus:outline-none focus:border-amber-500' + errorRing(fe('vaccinationStatus'))}
               />
+              {err('vaccinationStatus')}
             </div>
 
             {/* General Health Status */}
             <div>
-              <label className="text-xs font-bold text-stone-300 block mb-1.5">Health & Vet Status</label>
+              <label htmlFor="wz-health" className="text-xs font-bold text-stone-300 block mb-1.5">Health & Vet Status</label>
               <input
+                {...bind('healthStatus')}
                 type="text"
+                maxLength={LISTING_LIMITS.healthMax}
                 value={healthStatus}
                 placeholder="e.g. Healthy, dewormed last month, no lameness"
                 onChange={(e) => setHealthStatus(e.target.value)}
-                className="w-full bg-stone-950 border border-stone-800 rounded-xl px-3 py-2 text-xs text-stone-100"
+                className={'w-full bg-stone-950 border border-stone-800 rounded-xl px-3 py-2 text-xs text-stone-100 focus:outline-none focus:border-amber-500' + errorRing(fe('healthStatus'))}
               />
+              {err('healthStatus')}
             </div>
 
             {/* Detailed Description */}
             <div>
-              <label className="text-xs font-bold text-stone-300 block mb-1.5">Full Description</label>
+              <label htmlFor="wz-desc" className="text-xs font-bold text-stone-300 block mb-1.5">Full Description</label>
               <textarea
+                {...bind('description')}
                 rows={4}
+                maxLength={LISTING_LIMITS.descriptionMax}
                 value={description}
                 onChange={(e) => setDescription(e.target.value)}
-                className="w-full bg-stone-950 border border-stone-800 rounded-xl p-3 text-xs text-stone-100 focus:border-amber-500"
+                className={'w-full bg-stone-950 border border-stone-800 rounded-xl p-3 text-xs text-stone-100 focus:outline-none focus:border-amber-500' + errorRing(fe('description'))}
                 placeholder="Describe your cattle's lineage, feeding regimen, milking records, temperament..."
               />
+              <div className="flex items-start justify-between gap-2">
+                {err('description')}
+                <span className="ml-auto mt-1"><CharCount value={description} min={LISTING_LIMITS.descriptionMin} max={LISTING_LIMITS.descriptionMax} /></span>
+              </div>
             </div>
           </div>
         )}

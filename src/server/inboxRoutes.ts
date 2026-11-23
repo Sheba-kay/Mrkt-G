@@ -22,7 +22,7 @@ import {
   markConversationRead
 } from './inboxRepo.ts';
 import { listReviews, createReview } from './reviewsRepo.ts';
-import { cleanText, TEXT_LIMITS } from '../shared/validation.ts';
+import { cleanText, validateReview } from '../shared/validation.ts';
 
 // Everything here is per signed-in user; ids from the client are only used to
 // look up rows the user owns or takes part in.
@@ -266,10 +266,9 @@ inboxRouter.post('/reviews', requireAuth, writeLimiter, async (req, res) => {
   const { cattleId, rating } = req.body ?? {};
   const comment = typeof req.body?.comment === 'string' ? cleanText(req.body.comment, true) : '';
   if (!isId(cattleId)) return res.status(400).json({ error: 'cattleId is required.' });
-  if (!Number.isInteger(rating) || rating < 1 || rating > 5) return res.status(400).json({ error: 'rating must be 1-5.' });
-  if (comment.length < TEXT_LIMITS.reviewMin || comment.length > TEXT_LIMITS.reviewMax) {
-    return res.status(400).json({ error: `Write a few words about the deal (${TEXT_LIMITS.reviewMin}–${TEXT_LIMITS.reviewMax} characters).` });
-  }
+  const fields = validateReview({ rating, comment }) as Record<string, string>;
+  const details = Object.values(fields);
+  if (details.length) return res.status(400).json({ error: details[0], details, fields });
   try {
     res.status(201).json(await createReview(req.user!.id, { cattleId, rating, comment }));
   } catch (err) {

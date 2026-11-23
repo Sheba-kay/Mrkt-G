@@ -17,6 +17,7 @@ import { useMarketplace } from '../context/MarketplaceContext';
 import { Avatar } from './ui/Avatar';
 import { toast } from './ui/Toaster';
 import { validateOffer, TEXT_LIMITS } from '../shared/validation';
+import { FieldError, invalid, errorRing } from './ui/Field';
 import { formatCurrency, formatRelativeTime } from '../utils/formatters';
 
 export const ChatModal: React.FC = () => {
@@ -64,7 +65,7 @@ export const ChatModal: React.FC = () => {
   const handleMakeOfferSubmit = (e: React.FormEvent) => {
     e.preventDefault();
     const amount = Number(offerInput.replace(/[,\s]/g, ''));
-    const problem = validateOffer(amount, conversation.cattle.price);
+    const problem = offerInput.trim() ? validateOffer(amount, conversation.cattle.price) : 'Enter the amount you want to offer.';
     if (problem) {
       setOfferError(problem);
       return;
@@ -334,14 +335,22 @@ export const ChatModal: React.FC = () => {
               </button>
             </div>
 
-            <form onSubmit={handleMakeOfferSubmit} className="flex gap-2">
+            <form noValidate onSubmit={handleMakeOfferSubmit} className="flex gap-2">
+              <label htmlFor="offer-amount" className="sr-only">Your offer in UGX</label>
               <input
-                type="number"
+                id="offer-amount"
+                type="text"
+                inputMode="numeric"
                 placeholder="Or enter custom offer in UGX..."
                 value={offerInput}
-                aria-invalid={!!offerError}
-                onChange={(e) => { setOfferInput(e.target.value); setOfferError(null); }}
-                className="flex-1 bg-stone-900 border border-stone-700 rounded-xl px-3 py-2 text-xs text-white focus:border-amber-500"
+                {...invalid('offer-amount', offerError ?? undefined)}
+                onChange={(e) => {
+                  const v = e.target.value.replace(/[^\d,\s]/g, '');
+                  setOfferInput(v);
+                  // Once an error is showing, re-check as they type so it clears the moment it's fixed.
+                  if (offerError) setOfferError(v.trim() ? validateOffer(Number(v.replace(/[,\s]/g, '')), conversation.cattle.price) : null);
+                }}
+                className={'flex-1 bg-stone-900 border border-stone-700 rounded-xl px-3 py-2 text-xs text-white focus:outline-none focus:border-amber-500' + errorRing(offerError ?? undefined)}
               />
               <button
                 type="submit"
@@ -350,7 +359,11 @@ export const ChatModal: React.FC = () => {
                 Send Offer
               </button>
             </form>
-            {offerError && <p className="text-[11px] text-rose-400 mt-1.5" role="alert">{offerError}</p>}
+            {offerError
+              ? <FieldError id="offer-amount" message={offerError} />
+              : offerInput.trim() && Number(offerInput.replace(/[,\s]/g, '')) > 0 && (
+                <p className="text-[11px] text-stone-400 mt-1">= {formatCurrency(Number(offerInput.replace(/[,\s]/g, '')), 'UGX')}</p>
+              )}
           </div>
         )}
 

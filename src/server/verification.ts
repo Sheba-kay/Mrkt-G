@@ -5,7 +5,7 @@ import { requireAuth, requireRole } from './auth.ts';
 import { rateLimit } from './rateLimit.ts';
 import { decodeImageDataUrl, InvalidPhotoError } from './photoStore.ts';
 import { normalizePhone } from './phone.ts';
-import { cleanText, normalizeNin, NIN_HELP } from '../shared/validation.ts';
+import { cleanText, normalizeNin, validateVerificationRequest, VERIFICATION_DOC_LABELS } from '../shared/validation.ts';
 import { logEvent, notifyUser, recomputeVerification, revokeIdVerification } from './verificationCore.ts';
 export { recomputeVerification, revokeIdVerification, handleProfileChangeForVerification } from './verificationCore.ts';
 
@@ -113,30 +113,28 @@ verificationRouter.get('/verification/me', requireAuth, async (req, res) => {
 /** Submit National ID + selfie + mobile money number for Level 2 review. */
 verificationRouter.post('/verification/requests', requireAuth, submitLimiter, async (req, res) => {
   const b = req.body ?? {};
-  const errors: string[] = [];
+  const fields: Record<string, string | undefined> = validateVerificationRequest(b);
   const fullName = typeof b.fullName === 'string' ? cleanText(b.fullName) : '';
-  if (fullName.length < 3 || fullName.length > 150) errors.push('Enter your full name exactly as it appears on your National ID.');
   const nin = normalizeNin(b.nin);
-  if (!nin) errors.push(NIN_HELP);
   const momo = normalizePhone(b.mobileMoneyNumber);
-  if (!momo || !momo.startsWith('+256')) errors.push('Enter the MTN or Airtel Money number registered in your name.');
-  if (b.consent !== true) errors.push('Please agree to the processing of your ID for verification.');
+  if (!fields.mobileMoneyNumber && (!momo || !momo.startsWith('+256'))) {
+    fields.mobileMoneyNumber = 'Enter the MTN or Airtel Money number registered in your name.';
+  }
   const docs: { kind: DocKind; data: Buffer; contentType: string }[] = [];
-  const labels: Record<DocKind, string> = { id_front: 'the front of your ID', id_back: 'the back of your ID', selfie: 'a selfie holding your ID' };
-  const keys: Record<DocKind, string> = { id_front: 'idFront', id_back: 'idBack', selfie: 'selfie' };
+  const keys: Record<DocKind, 'idFront' | 'idBack' | 'selfie'> = { id_front: 'idFront', id_back: 'idBack', selfie: 'selfie' };
   for (const kind of DOC_KINDS) {
-    const raw = b[keys[kind]];
-    if (typeof raw !== 'string' || !raw.startsWith('data:image/')) {
-      errors.push(`Add a photo of ${labels[kind]}.`);
-      continue;
-    }
+    const key = keys[kind];
+    if (fields[key]) continue;
     try {
-      docs.push({ kind, ...decodeImageDataUrl(raw) });
+      docs.push({ kind, ...decodeImageDataUrl(b[key]) });
     } catch (err) {
-      errors.push(`Photo of ${labels[kind]}: ${(err as Error).message}`);
+      fields[key] = `Photo of ${VERIFICATION_DOC_LABELS[key]}: ${(err as Error).message}`;
     }
   }
-  if (errors.length) return res.status(400).json({ error: errors[0], details: errors });
+  const messages = Object.entries(fields).filter(([, v]) => !!v) as [string, string][];
+  if (messages.length) {
+    return res.status(400).json({ error: messages[0][1], details: messages.map(([, v]) => v), fields: Object.fromEntries(messages) });
+  }
 
   try {
     const request = await withTransaction(async client => {

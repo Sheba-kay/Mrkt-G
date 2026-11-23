@@ -233,3 +233,110 @@ export function validateOffer(amount: number, askingPrice: number): string | nul
   }
   return null;
 }
+
+// ------------------------------------------------------------------------------
+// Other forms (same messages in the browser and in the API's `fields`)
+// ------------------------------------------------------------------------------
+
+export type Errors<K extends string> = Partial<Record<K, string>>;
+
+/** Drop keys whose message is empty, so `Object.keys(errors).length` means "has errors". */
+const compact = <K extends string>(e: Errors<K>): Errors<K> =>
+  Object.fromEntries(Object.entries(e).filter(([, v]) => !!v)) as Errors<K>;
+
+export function emailError(raw: unknown): string | undefined {
+  const v = typeof raw === 'string' ? raw.trim() : '';
+  if (!v) return 'Enter your email address.';
+  if (!v.includes('@')) return 'An email address needs an @, e.g. name@gmail.com.';
+  if (!isValidEmail(v)) return 'Enter a complete email address, e.g. name@gmail.com.';
+  return undefined;
+}
+
+export type ProfileField = 'name' | 'phone' | 'district' | 'farmName' | 'bio' | 'role';
+export type ProfileInput = Partial<Record<ProfileField, unknown>>;
+
+/**
+ * Sign-up and profile details. With `partial`, only the keys present are checked
+ * (a PATCH that changes one field).
+ */
+export function validateProfileFields(p: ProfileInput, { partial = false, requireRole = false } = {}): Errors<ProfileField> {
+  const has = (k: ProfileField) => !partial || p[k] !== undefined;
+  const str = (k: ProfileField) => (typeof p[k] === 'string' ? cleanText(p[k] as string) : '');
+  const e: Errors<ProfileField> = {};
+  if (has('name')) {
+    const n = str('name').length;
+    if (n < TEXT_LIMITS.nameMin) e.name = 'Enter your name (at least 2 characters).';
+    else if (n > TEXT_LIMITS.nameMax) e.name = `Keep your name under ${TEXT_LIMITS.nameMax} characters.`;
+  }
+  if (has('phone')) {
+    const phone = str('phone');
+    if (!phone) e.phone = 'Enter your mobile number.';
+    else if (!isValidUgandanMobile(phone)) e.phone = 'Enter a valid Ugandan mobile number, e.g. 0772 123456.';
+  }
+  if (has('district') && str('district').length < 2) e.district = 'Choose your district.';
+  if (p.farmName !== undefined && p.farmName !== null && str('farmName').length > TEXT_LIMITS.farmMax) {
+    e.farmName = `Keep the farm name under ${TEXT_LIMITS.farmMax} characters.`;
+  }
+  if (p.bio !== undefined && p.bio !== null && typeof p.bio === 'string' && p.bio.trim().length > TEXT_LIMITS.bioMax) {
+    e.bio = `Keep this under ${TEXT_LIMITS.bioMax} characters.`;
+  }
+  if (requireRole && p.role !== 'buyer' && p.role !== 'seller') e.role = 'Choose whether you want to buy or sell.';
+  return compact(e);
+}
+
+export type ReviewField = 'rating' | 'comment';
+export function validateReview(r: { rating?: unknown; comment?: unknown }): Errors<ReviewField> {
+  const comment = typeof r.comment === 'string' ? cleanText(r.comment, true) : '';
+  return compact<ReviewField>({
+    rating: Number.isInteger(r.rating) && (r.rating as number) >= 1 && (r.rating as number) <= 5 ? undefined : 'Choose a rating from 1 to 5 stars.',
+    comment:
+      comment.length < TEXT_LIMITS.reviewMin
+        ? `Write a few words about the deal (at least ${TEXT_LIMITS.reviewMin} characters).`
+        : comment.length > TEXT_LIMITS.reviewMax
+          ? `Keep your review under ${TEXT_LIMITS.reviewMax} characters.`
+          : undefined
+  });
+}
+
+export type ReportField = 'reason' | 'details';
+export function validateReport(r: { reason?: unknown; details?: unknown }): Errors<ReportField> {
+  const reason = typeof r.reason === 'string' ? r.reason.trim() : '';
+  const details = typeof r.details === 'string' ? cleanText(r.details, true) : '';
+  return compact<ReportField>({
+    reason: reason && reason.length <= 150 ? undefined : 'Choose a reason for the report.',
+    details:
+      details.length < TEXT_LIMITS.reportMin
+        ? `Explain what is wrong (at least ${TEXT_LIMITS.reportMin} characters).`
+        : details.length > TEXT_LIMITS.reportMax
+          ? `Keep the explanation under ${TEXT_LIMITS.reportMax} characters.`
+          : undefined
+  });
+}
+
+export type VerificationField = 'fullName' | 'nin' | 'mobileMoneyNumber' | 'consent' | 'idFront' | 'idBack' | 'selfie';
+export const VERIFICATION_DOC_LABELS: Record<'idFront' | 'idBack' | 'selfie', string> = {
+  idFront: 'the front of your ID',
+  idBack: 'the back of your ID',
+  selfie: 'a selfie holding your ID'
+};
+
+/** ID verification request. Photos are only checked for presence here; the server also decodes them. */
+export function validateVerificationRequest(v: Partial<Record<VerificationField, unknown>>): Errors<VerificationField> {
+  const fullName = typeof v.fullName === 'string' ? cleanText(v.fullName) : '';
+  const momo = typeof v.mobileMoneyNumber === 'string' ? v.mobileMoneyNumber : '';
+  const e: Errors<VerificationField> = {};
+  if (fullName.length < 3) e.fullName = 'Enter your full name exactly as it appears on your National ID.';
+  else if (fullName.length > 150) e.fullName = 'Keep the name under 150 characters.';
+  if (!normalizeNin(v.nin)) {
+    const n = typeof v.nin === 'string' ? v.nin.replace(/[\s-]/g, '').length : 0;
+    e.nin = n && n !== NIN_LENGTH ? `${NIN_HELP} You entered ${n}.` : NIN_HELP;
+  }
+  if (!momo.trim()) e.mobileMoneyNumber = 'Enter your MTN or Airtel Money number.';
+  else if (!isValidUgandanMobile(momo)) e.mobileMoneyNumber = 'Enter a Ugandan MTN or Airtel Money number, e.g. 0772 123456.';
+  for (const k of ['idFront', 'idBack', 'selfie'] as const) {
+    const val = v[k];
+    if (typeof val !== 'string' || !val.startsWith('data:image/')) e[k] = `Add a photo of ${VERIFICATION_DOC_LABELS[k]}.`;
+  }
+  if (v.consent !== true) e.consent = 'Please agree so we can check your documents.';
+  return e;
+}
