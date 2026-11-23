@@ -54,9 +54,9 @@ export const SellCattleWizard: React.FC = () => {
   const [breed, setBreed] = useState<string>('Ankole-Watusi');
   const [customBreed, setCustomBreed] = useState<string>('');
   const [sex, setSex] = useState<CattleSex>('Male');
-  const [ageYears, setAgeYears] = useState<number>(3);
-  const [ageMonths, setAgeMonths] = useState<number>(0);
-  const [weightKg, setWeightKg] = useState<number>(620);
+  const [ageYears, setAgeYears] = useState<number>();
+  const [ageMonths, setAgeMonths] = useState<number>();
+  const [weightKg, setWeightKg] = useState<number>();
   const [horns, setHorns] = useState<'Long Horned' | 'Polled (Hornless)' | 'Standard Horns' | 'Dehorned'>('Long Horned');
   const [purpose, setPurpose] = useState<'Dairy' | 'Beef' | 'Breeding' | 'Dual Purpose'>('Breeding');
   
@@ -73,8 +73,8 @@ export const SellCattleWizard: React.FC = () => {
   const [negotiable, setNegotiable] = useState<boolean>(true);
 
   // Location
-  const [district, setDistrict] = useState<string>('Kiruhura');
-  const [subcounty, setSubcounty] = useState<string>('Nyakashashara');
+  const [district, setDistrict] = useState<string>('');
+  const [subcounty, setSubcounty] = useState<string>('');
 
   // Media
   const [photos, setPhotos] = useState<string[]>(() => (dataSource === 'offline' ? [PRESET_PHOTOS[0]] : []));
@@ -224,7 +224,7 @@ export const SellCattleWizard: React.FC = () => {
         <div className="flex items-center justify-between mb-4">
           <div>
             <h1 className="text-2xl font-black text-stone-100 flex items-center gap-2">
-              <span className="text-amber-400">🐂</span> Sell Cattle on Kraal Market
+              <span className="text-amber-400"></span> Sell on Katale
             </h1>
             <p className="text-xs text-stone-400 mt-1">
               Follow the 7 structured steps to list your cattle for thousands of verified pastoralists and buyers
