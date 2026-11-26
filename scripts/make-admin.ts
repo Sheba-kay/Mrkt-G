@@ -7,7 +7,7 @@
  */
 import 'dotenv/config';
 import pg from 'pg';
-import { getDatabaseConnectionString } from '../src/db/dbServer.ts';
+import { getDatabaseConnectionString, sslFor } from '../src/db/dbServer.ts';
 import { normalizeEmail } from '../src/server/email.ts';
 import { normalizePhone } from '../src/server/phone.ts';
 
@@ -29,7 +29,7 @@ async function main() {
     console.error('DATABASE_URL is not set.');
     process.exit(1);
   }
-  const client = new pg.Client({ connectionString });
+  const client = new pg.Client({ connectionString, ssl: sslFor(connectionString) });
   await client.connect();
   try {
     const existing = await client.query('SELECT id, name, role, suspended_at FROM users WHERE email = $1', [email]);

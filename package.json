@@ -1,14 +1,18 @@
 {
-  "name": "react-example",
+  "name": "katale",
   "private": true,
   "version": "0.0.0",
   "type": "module",
+  "engines": {
+    "node": ">=22"
+  },
   "scripts": {
     "dev": "tsx server.ts",
-    "build": "vite build && esbuild server.ts --bundle --platform=node --format=cjs --packages=external --sourcemap --outfile=dist/server.cjs",
-    "start": "node dist/server.cjs",
+    "build": "vite build && npm run build:server",
+    "build:server": "esbuild server.ts --bundle --platform=node --format=cjs --packages=external --sourcemap --outfile=dist-server/server.cjs && esbuild scripts/migrate.ts scripts/make-admin.ts --bundle --platform=node --format=cjs --packages=external --outdir=dist-server --out-extension:.js=.cjs",
+    "start": "node dist-server/migrate.cjs && node dist-server/server.cjs",
     "preview": "vite preview",
-    "clean": "rm -rf dist server.js",
+    "clean": "node -e \"for (const d of ['dist','dist-server']) require('fs').rmSync(d, { recursive: true, force: true })\"",
     "lint": "tsc --noEmit",
     "db:migrate": "tsx scripts/migrate.ts",
     "db:seed-dev": "tsx scripts/seed-dev-data.ts",

@@ -2,19 +2,20 @@ import 'dotenv/config';
 import express from 'express';
 import path from 'path';
 import crypto from 'crypto';
-import { createServer as createViteServer } from 'vite';
 import { GoogleGenAI, Type } from '@google/genai';
-import { 
-  testConnection, 
-  executeSqlMigration, 
-  executeSqlSeed, 
+import {
+  testConnection,
+  executeSqlMigration,
+  executeSqlSeed,
   setCustomConnectionString,
-  getDatabaseConnectionString 
+  getDatabaseConnectionString,
+  getPool
 } from './src/db/dbServer.ts';
+import { getEmailProvider } from './src/server/email.ts';
 import { listingsRouter } from './src/server/listingsRoutes.ts';
 import { reportsRouter } from './src/server/reportsRoutes.ts';
 import { authRouter } from './src/server/authRoutes.ts';
-import { loadSession, checkOrigin } from './src/server/auth.ts';
+import { loadSession, checkOrigin, requireRole } from './src/server/auth.ts';
 import { purgeExpiredAuthRows } from './src/server/authRepo.ts';
 import { rateLimit, purgeExpiredRateLimits } from './src/server/rateLimit.ts';
 import { inboxRouter } from './src/server/inboxRoutes.ts';
@@ -123,6 +124,10 @@ app.use('/api/db', (req, res, next) => {
   if (IS_PRODUCTION && PRODUCTION_BLOCKED_DB_ROUTES.has(req.path) && process.env.ALLOW_DEMO_SEED !== 'true') {
     return res.status(403).json({ error: 'This database action is disabled in production.' });
   }
+  // In production every DB action targets DATABASE_URL; never a caller-supplied host.
+  if (IS_PRODUCTION && req.body?.connectionString) {
+    return res.status(400).json({ error: 'connectionString is not accepted in production.' });
+  }
   next();
 });
 app.use('/api/ai', rateLimit({ name: 'ai', windowMs: 60_000, max: Number(process.env.AI_RATE_LIMIT_PER_MIN) || 10 }));
@@ -133,19 +138,31 @@ function getGeminiClient(): GoogleGenAI | null {
   if (!apiKey) {
     return null;
   }
-  return new GoogleGenAI({
-    apiKey,
-    httpOptions: {
-      headers: {
-        'User-Agent': 'aistudio-build',
-      }
-    }
-  });
+  return new GoogleGenAI({ apiKey });
 }
 
-// Health check
-app.get('/api/health', (req, res) => {
-  res.json({ status: 'ok', timestamp: new Date().toISOString() });
+// Health check (used by Render). Reports 503 when the database can't be reached,
+// so a broken deploy is not put into service.
+app.get('/api/health', async (req, res) => {
+  const pool = getPool();
+  let database: 'ok' | 'unavailable' | 'not configured' = pool ? 'ok' : 'not configured';
+  if (pool) {
+    try {
+      await Promise.race([
+        pool.query('SELECT 1'),
+        new Promise((_, reject) => setTimeout(() => reject(new Error('timeout')), 3000))
+      ]);
+    } catch {
+      database = 'unavailable';
+    }
+  }
+  res.status(database === 'ok' || !IS_PRODUCTION ? 200 : 503).json({ status: database === 'ok' ? 'ok' : 'degraded', database, timestamp: new Date().toISOString() });
+});
+
+// Admin-only: what the server sees about this request. Use it once after deploying
+// to check TRUST_PROXY (the "ip" should be your own public address).
+app.get('/api/admin/request-info', requireRole('admin'), (req, res) => {
+  res.json({ ip: req.ip, ips: req.ips, forwardedFor: req.get('x-forwarded-for') ?? null, trustProxy: app.get('trust proxy') });
 });
 
 // ==============================================================================
@@ -434,8 +451,34 @@ const apiErrorHandler: express.ErrorRequestHandler = (err, req, res, next) => {
 app.use('/api', apiErrorHandler);
 
 // Vite / static file serving
+/**
+ * Production must be fully configured: fail at start-up with a clear list rather
+ * than at a user's first sign-in.
+ */
+function checkProductionConfig() {
+  if (!IS_PRODUCTION) return;
+  const problems: string[] = [];
+  if (!getDatabaseConnectionString()) problems.push('DATABASE_URL is not set.');
+  if ((process.env.AUTH_SECRET || '').length < 32) problems.push('AUTH_SECRET must be set to a random value of at least 32 characters.');
+  try {
+    getEmailProvider();
+  } catch (err) {
+    problems.push((err as Error).message);
+  }
+  if (problems.length) {
+    console.error('Cannot start: the server is not configured for production.\n - ' + problems.join('\n - '));
+    process.exit(1);
+  }
+  if (!process.env.TRUST_PROXY) {
+    console.warn('TRUST_PROXY is not set: behind Render\'s proxy every visitor shares one IP for rate limiting. Set TRUST_PROXY=1.');
+  }
+}
+
 async function startServer() {
-  if (process.env.NODE_ENV !== 'production') {
+  checkProductionConfig();
+  if (!IS_PRODUCTION) {
+    // Imported only in development: production serves the prebuilt files in dist/.
+    const { createServer: createViteServer } = await import('vite');
     const vite = await createViteServer({
       server: { middlewareMode: true },
       appType: 'spa',
@@ -461,9 +504,24 @@ async function startServer() {
     purgeVerificationDocuments().catch(() => {});
   }, 60 * 60_000).unref();
 
-  app.listen(PORT, '0.0.0.0', () => {
-    console.log(`Cattle Marketplace Server running on port ${PORT}`);
+  const server = app.listen(PORT, '0.0.0.0', () => {
+    console.log(`Katale server running on port ${PORT} (${IS_PRODUCTION ? 'production' : 'development'})`);
   });
+
+  // Render (and most hosts) send SIGTERM before replacing an instance: finish
+  // in-flight requests, close the database pool, then exit.
+  const shutdown = (signal: string) => {
+    console.log(`${signal} received: shutting down.`);
+    server.close(() => {
+      getPool()?.end().catch(() => {}).finally(() => process.exit(0));
+    });
+    setTimeout(() => process.exit(0), 10_000).unref();
+  };
+  process.once('SIGTERM', () => shutdown('SIGTERM'));
+  process.once('SIGINT', () => shutdown('SIGINT'));
 }
 
-startServer();
+startServer().catch(err => {
+  console.error('Server failed to start:', err);
+  process.exit(1);
+});

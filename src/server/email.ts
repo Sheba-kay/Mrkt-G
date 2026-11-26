@@ -49,6 +49,61 @@ class SmtpEmailProvider implements EmailProvider {
   }
 }
 
+/** "Katale <no-reply@x.com>" or "no-reply@x.com" -> { name, email }. */
+function parseFrom(from: string): { name?: string; email: string } {
+  const m = from.match(/^\s*"?([^"<]*?)"?\s*<([^>]+)>\s*$/);
+  return m ? { name: m[1].trim() || undefined, email: m[2].trim() } : { email: from.trim() };
+}
+
+async function postJson(url: string, headers: Record<string, string>, body: unknown, service: string) {
+  const res = await fetch(url, {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json', Accept: 'application/json', ...headers },
+    body: JSON.stringify(body),
+    signal: AbortSignal.timeout(15_000)
+  });
+  if (!res.ok) {
+    const detail = (await res.text().catch(() => '')).slice(0, 300);
+    throw new Error(`${service} rejected the email (HTTP ${res.status}): ${detail}`);
+  }
+}
+
+/**
+ * Brevo (brevo.com) transactional email over HTTPS. Free plan: 300 emails/day.
+ * Works where outbound SMTP ports are blocked (e.g. Render's free web services).
+ * The EMAIL_FROM address must be a verified sender in Brevo (a single address
+ * such as a Gmail account is enough; no domain needed).
+ * Env: BREVO_API_KEY, EMAIL_FROM.
+ */
+class BrevoEmailProvider implements EmailProvider {
+  readonly name = 'brevo';
+  constructor(private apiKey: string, private from: string) {}
+  async send({ to, subject, text, html }: EmailMessage) {
+    await postJson('https://api.brevo.com/v3/smtp/email', { 'api-key': this.apiKey }, {
+      sender: parseFrom(this.from),
+      to: [{ email: to }],
+      subject,
+      textContent: text,
+      ...(html ? { htmlContent: html } : {})
+    }, 'Brevo');
+  }
+}
+
+/**
+ * Resend (resend.com) over HTTPS. Requires a verified domain for EMAIL_FROM
+ * (without one it can only send to your own Resend account address).
+ * Env: RESEND_API_KEY, EMAIL_FROM.
+ */
+class ResendEmailProvider implements EmailProvider {
+  readonly name = 'resend';
+  constructor(private apiKey: string, private from: string) {}
+  async send({ to, subject, text, html }: EmailMessage) {
+    await postJson('https://api.resend.com/emails', { Authorization: `Bearer ${this.apiKey}` }, {
+      from: this.from, to: [to], subject, text, ...(html ? { html } : {})
+    }, 'Resend');
+  }
+}
+
 let cached: EmailProvider | null = null;
 
 /** Throws if email is not configured for this environment. */
@@ -66,6 +121,13 @@ export function getEmailProvider(): EmailProvider {
       throw new Error('EMAIL_PROVIDER=smtp needs SMTP_HOST and EMAIL_FROM (or SMTP_USER).');
     }
     cached = new SmtpEmailProvider(from);
+  } else if (kind === 'brevo' || kind === 'resend') {
+    const key = kind === 'brevo' ? process.env.BREVO_API_KEY : process.env.RESEND_API_KEY;
+    const from = process.env.EMAIL_FROM;
+    if (!key || !from) {
+      throw new Error(`EMAIL_PROVIDER=${kind} needs ${kind === 'brevo' ? 'BREVO_API_KEY' : 'RESEND_API_KEY'} and EMAIL_FROM.`);
+    }
+    cached = kind === 'brevo' ? new BrevoEmailProvider(key, from) : new ResendEmailProvider(key, from);
   } else {
     throw new Error(kind ? `Unknown EMAIL_PROVIDER "${kind}".` : 'EMAIL_PROVIDER must be set in production.');
   }
@@ -97,14 +159,14 @@ export function maskEmail(email: string): string {
 
 export function otpEmail(code: string, minutes: number): Omit<EmailMessage, 'to'> {
   return {
-    subject: `${code} is your Cattle Marketplace sign-in code`,
+    subject: `${code} is your Katale sign-in code`,
     text:
-      `Your Cattle Marketplace sign-in code is ${code}.\n\n` +
+      `Your Katale sign-in code is ${code}.\n\n` +
       `It expires in ${minutes} minutes. If you didn't try to sign in, you can ignore this email.\n` +
       `Never share this code with anyone.`,
     html:
       `<div style="font-family:system-ui,-apple-system,Segoe UI,sans-serif;max-width:420px;margin:auto;padding:24px;color:#1c1917">` +
-      `<p style="margin:0 0 12px">Your Cattle Marketplace sign-in code is:</p>` +
+      `<p style="margin:0 0 12px">Your Katale sign-in code is:</p>` +
       `<p style="font-size:32px;font-weight:700;letter-spacing:8px;margin:0 0 16px;font-family:monospace">${code}</p>` +
       `<p style="margin:0 0 8px;color:#57534e;font-size:14px">It expires in ${minutes} minutes. If you didn't try to sign in, you can ignore this email.</p>` +
       `<p style="margin:0;color:#57534e;font-size:14px">Never share this code with anyone.</p></div>`

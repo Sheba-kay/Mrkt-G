@@ -1,0 +1,48 @@
+# Render Blueprint: one web service + one PostgreSQL database.
+# Deploy: Render dashboard -> New -> Blueprint -> pick this repository.
+# You will be asked for the values marked `sync: false` (email settings).
+services:
+  - type: web
+    name: katale
+    runtime: node
+    plan: free            # free instances sleep after ~15 min idle (first request then takes ~1 min)
+    region: frankfurt     # closest Render region to Uganda
+    buildCommand: npm ci --include=dev && npm run build
+    startCommand: npm start   # applies database migrations, then starts the server
+    healthCheckPath: /api/health
+    autoDeploy: true
+    envVars:
+      - key: NODE_ENV
+        value: production
+      - key: NODE_VERSION
+        value: "22"
+      - key: DATABASE_URL
+        fromDatabase:
+          name: katale-db
+          property: connectionString
+      # Hashes sign-in codes and National ID numbers. Generated once; NEVER change
+      # it after sellers have submitted IDs (their duplicate-ID checks would break).
+      - key: AUTH_SECRET
+        generateValue: true
+      # Render's proxy adds the client address to X-Forwarded-For. Check with
+      # GET /api/admin/request-info after deploying (see DEPLOYMENT.md).
+      - key: TRUST_PROXY
+        value: "1"
+      # Free Render web services block outgoing SMTP, so use an HTTPS email API.
+      - key: EMAIL_PROVIDER
+        value: brevo
+      - key: BREVO_API_KEY
+        sync: false
+      - key: EMAIL_FROM
+        sync: false       # e.g. Katale <your-verified-sender@gmail.com>
+      - key: OTP_ALLOWED_COUNTRY_CODES
+        value: "256"
+      - key: DB_ADMIN_TOKEN
+        generateValue: true
+
+databases:
+  - name: katale-db
+    plan: free            # free databases expire after 30 days; upgrade before real use
+    region: frankfurt
+    databaseName: katale
+    user: katale

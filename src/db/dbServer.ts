@@ -26,6 +26,23 @@ export interface DbStatusResponse {
 let globalPool: pg.Pool | null = null;
 let currentConnectionString: string | null = null;
 
+/**
+ * TLS settings for a connection string.
+ * DATABASE_SSL=true|false overrides. Otherwise TLS is used for hosted providers
+ * (Render external URLs, Supabase, Neon) and when the URL asks for it
+ * (sslmode=require/verify-*). Render's internal URL (host like "dpg-xxxx-a",
+ * no dots) is a private network and needs no TLS.
+ */
+export function sslFor(url: string): false | { rejectUnauthorized: boolean } {
+  const flag = (process.env.DATABASE_SSL || '').toLowerCase();
+  if (flag === 'false' || flag === 'off' || flag === 'disable') return false;
+  if (flag === 'true' || flag === 'on' || flag === 'require') return { rejectUnauthorized: false };
+  if (/sslmode=disable/.test(url)) return false;
+  return /render\.com|supabase\.co|neon\.tech|sslmode=(require|verify-ca|verify-full)/.test(url)
+    ? { rejectUnauthorized: false }
+    : false;
+}
+
 export function getDatabaseConnectionString(): string | null {
   if (currentConnectionString) return currentConnectionString;
   if (process.env.DATABASE_URL) return process.env.DATABASE_URL;
@@ -61,9 +78,7 @@ export function getPool(customUrl?: string): pg.Pool | null {
   try {
     const pool = new Pool({
       connectionString: url,
-      ssl: url.includes('supabase.co') || url.includes('neon.tech') || url.includes('sslmode=require') 
-        ? { rejectUnauthorized: false } 
-        : false,
+      ssl: sslFor(url),
       connectionTimeoutMillis: 5000,
       idleTimeoutMillis: 10000,
       max: 10
@@ -104,9 +119,7 @@ export async function testConnection(customUrl?: string): Promise<DbStatusRespon
   try {
     tempClient = new pg.Client({
       connectionString: connUrl,
-      ssl: connUrl.includes('supabase.co') || connUrl.includes('neon.tech') || connUrl.includes('sslmode=require')
-        ? { rejectUnauthorized: false }
-        : false,
+      ssl: sslFor(connUrl),
       connectionTimeoutMillis: 4000
     });
 
@@ -221,9 +234,7 @@ export async function executeSqlMigration(customUrl?: string): Promise<{ success
   try {
     client = new pg.Client({
       connectionString: connUrl,
-      ssl: connUrl.includes('supabase.co') || connUrl.includes('neon.tech') || connUrl.includes('sslmode=require')
-        ? { rejectUnauthorized: false }
-        : false,
+      ssl: sslFor(connUrl),
     });
     await client.connect();
 
@@ -277,9 +288,7 @@ export async function executeSqlSeed(customUrl?: string): Promise<{ success: boo
   try {
     client = new pg.Client({
       connectionString: connUrl,
-      ssl: connUrl.includes('supabase.co') || connUrl.includes('neon.tech') || connUrl.includes('sslmode=require')
-        ? { rejectUnauthorized: false }
-        : false,
+      ssl: sslFor(connUrl),
     });
     await client.connect();
 
