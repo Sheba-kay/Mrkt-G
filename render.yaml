@@ -30,11 +30,11 @@ services:
         value: "1"
       # Free Render web services block outgoing SMTP, so use an HTTPS email API.
       - key: EMAIL_PROVIDER
-        value: brevo
-      - key: BREVO_API_KEY
+        value: resend
+      - key: RESEND_API_KEY
         sync: false
       - key: EMAIL_FROM
-        sync: false       # e.g. Katale <your-verified-sender@gmail.com>
+        sync: false       # an address on your Resend-verified domain, e.g. Katale <no-reply@yourdomain.com>
       - key: OTP_ALLOWED_COUNTRY_CODES
         value: "256"
       - key: DB_ADMIN_TOKEN

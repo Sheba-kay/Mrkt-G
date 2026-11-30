@@ -5,18 +5,18 @@ The repository includes a Render Blueprint (`render.yaml`) that creates the web 
 ## 1. Before you start
 
 - **Push the code to GitHub.** Render deploys from a Git repository.
-- **Get an email API key.** Render's free web services block outgoing SMTP (ports 25, 465 and 587), so Gmail SMTP will not work there. Use [Brevo](https://www.brevo.com) (free, 300 emails/day):
-  1. Create an account.
-  2. Under **Senders, Domains & Dedicated IPs → Senders**, add and verify the address that should send the sign-in codes. A Gmail address is fine.
-  3. Under **SMTP & API → API Keys**, create an API key.
+- **Set up Resend for email.** Render's free web services block outgoing SMTP (ports 25, 465 and 587), so Gmail SMTP will not work there. Katale sends sign-in codes through [Resend](https://resend.com)'s HTTPS API instead:
+  1. Create a Resend account.
+  2. **Verify a domain you own** under **Domains → Add Domain**, and add the DNS records Resend shows at your domain registrar. Until a domain is verified, Resend only delivers to your own account's address, so other users would never receive their codes. A Gmail address cannot be used as the sender.
+  3. Under **API Keys**, create a key with "Sending access".
 
 ## 2. Create the services
 
 1. In the Render dashboard, choose **New → Blueprint**.
 2. Select the repository. Render reads `render.yaml`.
 3. When prompted, fill in:
-   - `BREVO_API_KEY`: the key from Brevo.
-   - `EMAIL_FROM`: the verified sender, for example `Katale <yourname@gmail.com>`.
+   - `RESEND_API_KEY`: the key from Resend.
+   - `EMAIL_FROM`: an address on your verified domain, for example `Katale <no-reply@yourdomain.com>`. It doesn't need a real inbox.
 4. Click **Apply**.
 
 Render then:
@@ -67,8 +67,8 @@ The server refuses to start, with a clear message, if any of these are missing:
 - `DATABASE_URL`
 - `AUTH_SECRET` (at least 32 characters)
 - `EMAIL_PROVIDER`, plus that provider's settings:
+  - `resend` (used by `render.yaml`): `RESEND_API_KEY` and `EMAIL_FROM` on a verified domain
   - `brevo`: `BREVO_API_KEY` and `EMAIL_FROM`
-  - `resend`: `RESEND_API_KEY` and `EMAIL_FROM`
   - `smtp`: `SMTP_*` and `EMAIL_FROM` (paid instances only on Render)
 
 See `.env.example` for every option.
